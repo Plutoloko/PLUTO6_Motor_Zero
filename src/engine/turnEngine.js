@@ -1,6 +1,7 @@
 // turnEngine.js — Iniciativa, maquina de estados do turno e acoes como objetos (PLUTO 6 v3.1.1)
 
 const { rollD6 } = require("../rules/dice");
+const { createEvent, attachEvents } = require("./actionEvents");
 const { canActInTurn, getEffectiveMovement } = require("../rules/conditions");
 const {
   getStepCost,
@@ -128,16 +129,34 @@ function executeMoveAction(actor, turnState, action, combatants = []) {
   turnState.movementRemaining -= check.stepCost;
   syncTurnPhase(turnState);
 
-  return {
+  const oppIds = check.opportunityAttackers.map(e => e.id);
+  const moveEvents = [
+    createEvent("CharacterMoved", {
+      actorId: actor.id,
+      from: fromPos,
+      to: { ...actor.pos },
+      facing: actor.facing,
+      cost: check.stepCost
+    })
+  ];
+  if (oppIds.length > 0) {
+    moveEvents.push(createEvent("OpportunityAttackTriggered", {
+      actorId: actor.id,
+      from: fromPos,
+      to: { ...actor.pos },
+      attackers: oppIds
+    }));
+  }
+  return attachEvents({
     ok: true,
     type: ACTION_TYPES.MOVE,
     fromPos,
     toPos: { ...actor.pos },
     facing: actor.facing,
     spentMovement: check.stepCost,
-    opportunityAttackers: check.opportunityAttackers.map(e => e.id),
+    opportunityAttackers: oppIds,
     turnState
-  };
+  }, moveEvents);
 }
 
 // Executa comando STAND_UP
@@ -151,7 +170,12 @@ function executeStandUpAction(actor, turnState) {
 
   turnState.movementRemaining = res.remainingMovement;
   syncTurnPhase(turnState);
-  return { ok: true, type: ACTION_TYPES.STAND_UP, cost: res.cost, turnState };
+  return attachEvents({
+    ok: true,
+    type: ACTION_TYPES.STAND_UP,
+    cost: res.cost,
+    turnState
+  }, [createEvent("CharacterStoodUp", { actorId: actor.id, cost: res.cost })]);
 }
 
 // Executa comando JUMP
@@ -168,7 +192,12 @@ function executeJumpAction(actor, turnState, action, rng) {
 
   turnState.movementRemaining = res.remainingMovement;
   syncTurnPhase(turnState);
-  return { ok: true, type: ACTION_TYPES.JUMP, jump: res, turnState };
+  return attachEvents({
+    ok: true,
+    type: ACTION_TYPES.JUMP,
+    jump: res,
+    turnState
+  }, [createEvent("CharacterJumped", { actorId: actor.id, jump: res })]);
 }
 
 // Executa comando GUARD
@@ -180,7 +209,12 @@ function executeGuardAction(turnState) {
   turnState.hasMajorAction = false;
   turnState.guardBonus = GUARD_DEFENSE_BONUS;
   syncTurnPhase(turnState);
-  return { ok: true, type: ACTION_TYPES.GUARD, guardBonus: GUARD_DEFENSE_BONUS, turnState };
+  return attachEvents({
+    ok: true,
+    type: ACTION_TYPES.GUARD,
+    guardBonus: GUARD_DEFENSE_BONUS,
+    turnState
+  }, [createEvent("CharacterGuarded", { guardBonus: GUARD_DEFENSE_BONUS })]);
 }
 
 // Despacha acoes como objetos ({ type, actorId, ... })
@@ -203,7 +237,11 @@ function dispatchAction(action, { actor, turnState, combatants = [], rng } = {})
       return executeGuardAction(turnState);
     case ACTION_TYPES.END_TURN:
       turnState.phase = TURN_PHASES.TURN_END;
-      return { ok: true, type: ACTION_TYPES.END_TURN, turnState };
+      return attachEvents({
+    ok: true,
+    type: ACTION_TYPES.END_TURN,
+    turnState
+  }, [createEvent("TurnEnded", { actorId: actor ? actor.id : null })]);
     default:
       return { ok: false, reason: `Tipo de acao desconhecido: ${action.type}`, turnState };
   }

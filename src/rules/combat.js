@@ -3,6 +3,7 @@
 const { GUARD_FD_BONUS, CONCENTRATION_MIN_TARGET } = require("../data/config");
 const { createCharacter } = require("./character");
 const { rollD6, formatRoll } = require("./dice");
+const { createEvent, attachEvents } = require("../engine/actionEvents");
 
 function rollPhysicalAttack(attacker, attackType = "melee", rng) {
   const attrName = attackType === "ranged" ? "PdF" : "F";
@@ -131,7 +132,34 @@ function executePhysicalAttack(
   }
 
   if (verbose) console.log(logs.join("\n"));
-  return { hit: finalDamage > 0, damage: finalDamage, deathTest, logs };
+  const atkEvents = [
+    createEvent("AttackResolved", {
+      attackerId: attacker.id,
+      defenderId: defender.id,
+      attackType,
+      fa: atk.fa,
+      hit: finalDamage > 0,
+      damage: finalDamage,
+      element,
+      multLabel
+    })
+  ];
+  if (finalDamage > 0) {
+    atkEvents.push(createEvent("DamageApplied", {
+      targetId: defender.id,
+      sourceId: attacker.id,
+      damage: finalDamage,
+      element,
+      multLabel
+    }));
+  }
+  if (deathTest) {
+    atkEvents.push(createEvent("DeathTestResolved", {
+      targetId: defender.id,
+      status: deathTest.status
+    }));
+  }
+  return attachEvents({ hit: finalDamage > 0, damage: finalDamage, deathTest, logs }, atkEvents);
 }
 
 if (require.main === module) {
