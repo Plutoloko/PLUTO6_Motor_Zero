@@ -1,5 +1,6 @@
 // turnEngine.js — Iniciativa, maquina de estados do turno e acoes como objetos (PLUTO 6 v3.1.1)
 
+const { getTileAt, getCoverBonusForTile, getElevationDelta, clampFlightAltitude, getFlightStepCost, isWithinMeleeReach } = require("../spatial/grid");
 const { rollD6 } = require("../rules/dice");
 const { executePhysicalAttack } = require("../rules/combat");
 const { castAttackSpell, castAreaSpell, castContestSpell, castSupportSpell } = require("../rules/magic");
