@@ -185,13 +185,30 @@ function executeMoveAction(actor, turnState, action, combatants = []) {
   const check = validateMoveAction(actor, turnState, action, combatants);
   if (!check.ok) return { ok: false, reason: check.reason, turnState };
 
+  const activeMap = action.map || turnState.map || null;
   const fromPos = { ...actor.pos };
+  const flightExtraCost = getFlightStepCost({
+    isDifficultTerrain: false,
+    takingOff: Boolean(action.takingOff),
+    landing: Boolean(action.landing)
+  }) - 1;
+  const totalMoveCost = check.stepCost + Math.max(0, flightExtraCost);
+  if (totalMoveCost > turnState.movementRemaining) {
+    return { ok: false, reason: "Movimento insuficiente para deslocamento espacial.", turnState };
+  }
+
   actor.pos = { ...action.to };
+  if (action.altitude !== undefined || actor.altitude !== undefined) {
+    const rawAlt = action.altitude !== undefined ? action.altitude : actor.altitude;
+    actor.altitude = action.landing ? 0 : clampFlightAltitude(rawAlt);
+  }
   actor.facing = action.facing || resolveTopDownFacing(fromPos, actor.pos, actor.facing);
-  turnState.movementRemaining -= check.stepCost;
+  turnState.movementRemaining -= totalMoveCost;
   turnState.hasMoved = true;
   syncTurnPhase(turnState);
 
+  const destTile = getTileAt(activeMap, actor.pos);
+  const elevationDelta = activeMap ? getElevationDelta(activeMap, fromPos, actor.pos) : 0;
   const oppIds = check.opportunityAttackers.map(e => e.id);
   const moveEvents = [
     createEvent("CharacterMoved", {
@@ -199,7 +216,14 @@ function executeMoveAction(actor, turnState, action, combatants = []) {
       from: fromPos,
       to: { ...actor.pos },
       facing: actor.facing,
-      cost: check.stepCost
+      cost: totalMoveCost,
+      elevation: destTile.elevation,
+      elevationDelta,
+      submerged: destTile.submerged,
+      terrain: destTile.terrain,
+      cover: destTile.cover,
+      surface: destTile.surface,
+      altitude: actor.altitude || 0
     })
   ];
   if (oppIds.length > 0) {
@@ -439,6 +463,28 @@ function executeAttackAction(actor, turnState, action, rng, combatants = []) {
   }
 
   const attackType = action.attackType || "melee";
+  const activeMap = action.map || turnState.map || null;
+  const actorAlt = actor.altitude || 0;
+  const targetAlt = action.target.altitude || 0;
+  if (attackType === "melee" && (actorAlt > 0 || targetAlt > 0)) {
+    const maxVerticalDiff = Number.isFinite(action.maxVerticalDiff) ? action.maxVerticalDiff : 1;
+    const inVerticalMelee = isWithinMeleeReach(actor.pos, action.target.pos, {
+      altA: actorAlt,
+      altB: targetAlt,
+      maxVerticalDiff
+    });
+    if (!inVerticalMelee) {
+      return { ok: false, reason: "Alvo fora do alcance vertical para ataque corpo a corpo.", turnState };
+    }
+  }
+
+  let resolvedCoverBonus = action.coverBonus || 0;
+  if (action.coverBonus === undefined && activeMap && action.target && action.target.pos) {
+    const defTile = getTileAt(activeMap, action.target.pos);
+    const coverInfo = getCoverBonusForTile(defTile, attackType === "ranged" ? "ranged_defense" : "melee_defense");
+    resolvedCoverBonus = coverInfo.bonus;
+  }
+
   const allies = combatants.filter(c => c && c.id !== actor.id && c.id !== action.target.id && (!actor.team || !c.team || c.team === actor.team));
   const flank = checkFlanking(actor, action.target, allies, { isMelee: attackType === "melee" });
 
@@ -447,7 +493,7 @@ function executeAttackAction(actor, turnState, action, rng, combatants = []) {
     attackType,
     reaction,
     isGuarding: Boolean(action.isGuarding || (defState && defState.hasGuarded)),
-    coverBonus: action.coverBonus || 0,
+    coverBonus: resolvedCoverBonus,
     element: action.element || "physical",
     flatReduction: action.flatReduction || 0,
     rng
