@@ -142,3 +142,5 @@
 ### Pergunta 5 — Progressão (PE): Teto de Atributos 6+ e Remoção de Desvantagens
 - **Pergunta:** Existe teto para atributos 6+ e custo em PE para remover Desvantagens?
 - **Decisão (5B):** Teto máximo de **7** na escala Ningen (`20 PE` por ponto para subir para 6 ou 7). Desvantagens **não** podem ser removidas com `PE` (apenas por narrativa).
+### Ajuste v3.1.3 � Dado Selvagem (1 no dado wild)
+- **Decisao:** O Dado Selvagem atua como mecanica de explosao/critico no 6 e nao aplica reducao ou penalidade quando tira 1; o valor 1 soma 1 normalmente sem reduzir potencia da magia.

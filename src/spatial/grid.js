@@ -1,6 +1,7 @@
 // grid.js — Motor espacial ISOgrid 2.0: Chebyshev, Flanco, AoO, Salto e Levantar (PLUTO 6 v3.1.1)
 
 const { rollD6 } = require("../rules/dice");
+const { LEAP_2C_TARGET } = require("../data/config");
 const {
   hasCondition,
   addCondition,
@@ -17,7 +18,6 @@ const FLANK_BONUS = 1;
 const JUMP_DISTANCE = 2;
 const JUMP_MOVEMENT_COST = 2;
 const JUMP_FAIL_DISTANCE = 1;
-const JUMP_TARGET_NUMBER = 5;
 const MIN_STAND_UP_COST = 1;
 
 // Distancia Chebyshev: diagonais custam 1 casa
@@ -111,7 +111,7 @@ function attemptMundaneJump(character, remainingMovement, { attr = "H", rng } = 
 
   const roll = rollD6(rng);
   const total = character.stats[attr] + roll.total;
-  const success = total >= JUMP_TARGET_NUMBER;
+  const success = total >= LEAP_2C_TARGET;
 
   if (!success) {
     addCondition(character, "prone");
@@ -131,7 +131,8 @@ module.exports = {
   ADJACENT_DISTANCE,
   FLANK_BONUS,
   JUMP_DISTANCE,
-  JUMP_TARGET_NUMBER,
+  LEAP_2C_TARGET,
+  JUMP_TARGET_NUMBER: LEAP_2C_TARGET,
   getDistance,
   isAdjacent,
   getStepCost,

@@ -3,3 +3,6 @@ mapa_*.md
 cruzamento_*.md
 node_modules/
 .DS_Store
+
+recorte_mecanicas.txt
+PLUTO6_AUDITORIA_V3_1_2_POS_RELEASE.txt

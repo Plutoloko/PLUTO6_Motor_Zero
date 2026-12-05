@@ -31,6 +31,9 @@ function validateSpellCast(caster, spell, { discounts = 0, ignoreComplexityLimit
   if (caster.hp <= 0) {
     return { ok: false, reason: `${caster.name} esta com 0 PV e nao pode conjurar.` };
   }
+  if (!spell || typeof spell.cost !== "number" || !Number.isFinite(spell.cost) || spell.cost < 0) {
+    return { ok: false, reason: `Custo de magia invalido: ${spell ? spell.cost : undefined}.` };
+  }
   if (!canActInTurn(caster)) {
     return { ok: false, reason: `${caster.name} nao pode agir para conjurar.` };
   }

@@ -3,7 +3,7 @@
 const { rollD6 } = require("../rules/dice");
 const { executePhysicalAttack } = require("../rules/combat");
 const { castAttackSpell, castAreaSpell, castContestSpell, castSupportSpell } = require("../rules/magic");
-const { DISENGAGE_MINOR_ADVANTAGES } = require("../data/config");
+const { DISENGAGE_MINOR_ADVANTAGES, SMALL_AGILE_RACES } = require("../data/config");
 const { createEvent, attachEvents } = require("./actionEvents");
 const { canActInTurn, getEffectiveMovement, getMovementBudget } = require("../rules/conditions");
 const {
@@ -34,7 +34,7 @@ const ACTION_TYPES = {
 };
 
 const BASE_MOVEMENT = 3;
-const GUARD_DEFENSE_BONUS = 2;
+const { GUARD_FD_BONUS } = require("../data/config");
 
 // Resolve direcao octagonal (8 direcoes) em Top-Down 2D: n, ne, e, se, s, sw, w, nw
 function resolveTopDownFacing(fromPos, toPos, currentFacing = "s") {
@@ -77,6 +77,7 @@ function rollInitiative(combatants, rng) {
 
 // Cria estado inicial do turno de um combatente
 function createTurnState(actor) {
+  actor.isGuarding = false;
   const allowed = actor.hp > 0 && canActInTurn(actor);
   const movementMax = allowed ? getTurnMovement(actor) : 0;
 
@@ -241,7 +242,21 @@ function executeStandUpAction(actor, turnState) {
 }
 
 // Executa comando JUMP
-function executeJumpAction(actor, turnState, action, rng) {
+function resolveJumpFacing(stepX, stepY, fallback) {
+  const map = {
+    "0:-1": "n",
+    "1:-1": "ne",
+    "1:0": "e",
+    "1:1": "se",
+    "0:1": "s",
+    "-1:1": "sw",
+    "-1:0": "w",
+    "-1:-1": "nw"
+  };
+  return map[`${stepX}:${stepY}`] || fallback || "s";
+}
+
+function executeJumpAction(actor, turnState, action = {}, rng, combatants = []) {
   if (turnState.phase !== TURN_PHASES.ACTION_PHASE || !turnState.canAct) {
     return { ok: false, reason: "Personagem nao pode saltar agora.", turnState };
   }
@@ -249,23 +264,88 @@ function executeJumpAction(actor, turnState, action, rng) {
     return { ok: false, reason: "Personagem em Guarda ou com Pes Plantados nao pode saltar.", turnState };
   }
 
+  const hasTargetPos = Boolean(action && action.to);
+  if (hasTargetPos && (!Number.isFinite(action.to.x) || !Number.isFinite(action.to.y))) {
+    return { ok: false, reason: "Coordenadas de destino invalidas.", turnState };
+  }
+
   const res = attemptMundaneJump(actor, turnState.movementRemaining, {
-    attr: action.attr || "H",
+    attr: (action && action.attr) || "H",
     rng
   });
   if (!res.ok) return { ok: false, reason: res.reason, turnState };
 
+  let fromPos = actor.pos ? { ...actor.pos } : null;
+  let finalPos = fromPos;
+  let oaAttackers = [];
+
+  if (actor.pos && hasTargetPos) {
+    const dx = action.to.x - fromPos.x;
+    const dy = action.to.y - fromPos.y;
+    const dist = getDistance(fromPos, action.to);
+    if (dist < 1 || dist > 2) {
+      return { ok: false, reason: `Salto invalido: distancia ${dist} (deve ser 1 ou 2).`, turnState };
+    }
+
+    const stepX = Math.sign(dx);
+    const stepY = Math.sign(dy);
+    const movedCells = res.success ? 2 : 1;
+    finalPos = {
+      x: fromPos.x + stepX * movedCells,
+      y: fromPos.y + stepY * movedCells
+    };
+
+    const occupied = combatants.some(c =>
+      c &&
+      c.id !== actor.id &&
+      c.hp > 0 &&
+      c.pos &&
+      c.pos.x === finalPos.x &&
+      c.pos.y === finalPos.y
+    );
+    if (occupied) {
+      return { ok: false, reason: "Casa de destino do salto ocupada.", turnState };
+    }
+
+    actor.pos = finalPos;
+    actor.facing = (action && action.facing) || resolveJumpFacing(stepX, stepY, actor.facing);
+
+    const enemies = combatants.filter(c => {
+      if (!c || c.id === actor.id) return false;
+      if (actor.team && c.team) return c.team !== actor.team;
+      return true;
+    });
+    const isFlying = Boolean(actor.isFlying || (Array.isArray(actor.advantages) && actor.advantages.includes("Voo")));
+    oaAttackers = getOpportunityAttackers(actor, fromPos, finalPos, enemies, { isFlying });
+  }
+
   turnState.movementRemaining = res.remainingMovement;
   turnState.hasMoved = true;
   syncTurnPhase(turnState);
+
+  const events = [createEvent("CharacterJumped", {
+    actorId: actor.id,
+    jump: res,
+    from: fromPos,
+    to: finalPos ? { ...finalPos } : null
+  })];
+  if (oaAttackers.length > 0 && fromPos && finalPos) {
+    events.push(createEvent("OpportunityAttackTriggered", {
+      actorId: actor.id,
+      from: fromPos,
+      to: { ...finalPos },
+      attackers: oaAttackers.map(e => e.id)
+    }));
+  }
+
   return attachEvents({
     ok: true,
     type: ACTION_TYPES.JUMP,
     jump: res,
+    opportunityAttackers: oaAttackers.map(e => e.id),
     turnState
-  }, [createEvent("CharacterJumped", { actorId: actor.id, jump: res })]);
+  }, events);
 }
-
 // Executa comando GUARD (Acao Menor, exige 0 casas andadas)
 function executeGuardAction(actor, turnState) {
   if (turnState.phase !== TURN_PHASES.ACTION_PHASE || !turnState.hasMinorAction) {
@@ -276,15 +356,16 @@ function executeGuardAction(actor, turnState) {
   }
 
   turnState.hasMinorAction = false;
-  turnState.guardBonus = GUARD_DEFENSE_BONUS;
+  turnState.guardBonus = GUARD_FD_BONUS;
   turnState.hasGuarded = true;
+  actor.isGuarding = true;
   syncTurnPhase(turnState);
   return attachEvents({
     ok: true,
     type: ACTION_TYPES.GUARD,
-    guardBonus: GUARD_DEFENSE_BONUS,
+    guardBonus: GUARD_FD_BONUS,
     turnState
-  }, [createEvent("CharacterGuarded", { actorId: actor ? actor.id : null, guardBonus: GUARD_DEFENSE_BONUS })]);
+  }, [createEvent("CharacterGuarded", { actorId: actor ? actor.id : null, guardBonus: GUARD_FD_BONUS })]);
 }
 
 // Executa comando PLANT_FEET (Plantar os Pes: Acao Menor, 0 casas andadas)
@@ -311,7 +392,9 @@ function executeDisengageAction(actor, turnState) {
   if (turnState.phase !== TURN_PHASES.ACTION_PHASE || !turnState.canAct) {
     return { ok: false, reason: "Personagem nao pode Desengajar agora.", turnState };
   }
-  const hasMinorAdv = Array.isArray(actor.advantages) && actor.advantages.some(a => DISENGAGE_MINOR_ADVANTAGES.includes(a));
+  const hasMinorAdv =
+    (Array.isArray(actor.advantages) && actor.advantages.some(a => DISENGAGE_MINOR_ADVANTAGES.includes(a))) ||
+    (actor.race && SMALL_AGILE_RACES.includes(actor.race));
   if (hasMinorAdv && turnState.hasMinorAction) {
     turnState.hasMinorAction = false;
   } else if (turnState.hasMajorAction) {
@@ -359,24 +442,16 @@ function executeAttackAction(actor, turnState, action, rng, combatants = []) {
   const allies = combatants.filter(c => c && c.id !== actor.id && c.id !== action.target.id && (!actor.team || !c.team || c.team === actor.team));
   const flank = checkFlanking(actor, action.target, allies, { isMelee: attackType === "melee" });
 
-  const prevGuard = action.target.isGuarding;
-  if (defState && defState.hasGuarded) action.target.isGuarding = true;
-
-  let result;
-  try {
-    result = executePhysicalAttack(actor, action.target, {
-      flankBonus: flank.bonus,
-      attackType,
-      reaction,
-      isGuarding: Boolean(action.isGuarding || (defState && defState.hasGuarded)),
-      coverBonus: action.coverBonus || 0,
-      element: action.element || "physical",
-      flatReduction: action.flatReduction || 0,
-      rng
-    });
-  } finally {
-    action.target.isGuarding = prevGuard;
-  }
+  const result = executePhysicalAttack(actor, action.target, {
+    flankBonus: flank.bonus,
+    attackType,
+    reaction,
+    isGuarding: Boolean(action.isGuarding || (defState && defState.hasGuarded)),
+    coverBonus: action.coverBonus || 0,
+    element: action.element || "physical",
+    flatReduction: action.flatReduction || 0,
+    rng
+  });
 
   if (result && result.ok === false) {
     if (consumedDodge && defState) {
@@ -422,6 +497,9 @@ function executeCastSpellAction(actor, turnState, action, rng) {
   }
 
   const mode = action.mode || action.spell.mode || "attack";
+  if (mode !== "support" && !action.target) {
+    return { ok: false, reason: "Alvo ausente para magia.", turnState };
+  }
   const opts = { discounts: action.discounts || 0, coverBonus: action.coverBonus || 0, rng };
   let result;
   if (mode === "support") result = castSupportSpell(actor, action.target || actor, action.spell, opts);
@@ -464,7 +542,7 @@ function dispatchAction(action, { actor, turnState, combatants = [], rng } = {})
     case ACTION_TYPES.STAND_UP:
       return executeStandUpAction(actor, turnState);
     case ACTION_TYPES.JUMP:
-      return executeJumpAction(actor, turnState, action, rng);
+      return executeJumpAction(actor, turnState, action, rng, combatants);
     case ACTION_TYPES.GUARD:
       return executeGuardAction(actor, turnState);
     case ACTION_TYPES.PLANT_FEET:
@@ -491,7 +569,8 @@ module.exports = {
   TURN_PHASES,
   ACTION_TYPES,
   BASE_MOVEMENT,
-  GUARD_DEFENSE_BONUS,
+  GUARD_FD_BONUS,
+  GUARD_DEFENSE_BONUS: GUARD_FD_BONUS,
   resolveTopDownFacing,
   getTurnMovement,
   rollInitiative,

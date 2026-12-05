@@ -82,3 +82,16 @@ test("CAST_SPELL via dispatchAction consome Acao Maior e emite evento SpellCast"
   assert.equal(ts.hasMajorAction, false);
   assert.equal(r.events[0].type, "SpellCast");
 });
+test("Desengajar com race em SMALL_AGILE_RACES usa Acao Menor", () => {
+  const goblin = Object.assign(createCharacter({ name: "Goblin", H: 3, race: "Goblin" }), { pos: { x: 0, y: 0 } });
+  const ts = createTurnState(goblin);
+  const r = dispatchAction({ type: "DISENGAGE" }, { actor: goblin, turnState: ts });
+  assert.equal(r.ok, true);
+  assert.equal(ts.hasMinorAction, false);
+  assert.equal(ts.hasMajorAction, true);
+
+  const humano = Object.assign(createCharacter({ name: "Humano", H: 3, race: "Humano" }), { pos: { x: 0, y: 0 } });
+  const tsH = createTurnState(humano);
+  dispatchAction({ type: "DISENGAGE" }, { actor: humano, turnState: tsH });
+  assert.equal(tsH.hasMajorAction, false);
+});

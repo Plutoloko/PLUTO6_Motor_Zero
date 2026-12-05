@@ -65,3 +65,133 @@ test("ATTACK rejeitado por alvo ausente ou invalido nao consome Acao Maior", () 
   assert.equal(r2.ok, false);
   assert.equal(tsStunned.hasMajorAction, true);
 });
+test("spell.cost invalido nao corrompe mp", () => {
+  const { validateSpellCast } = require("../src/rules/magic");
+  const mage = createCharacter({ name: "M", H: 4, R: 3 });
+  const mpBefore = mage.mp;
+  const r = validateSpellCast(mage, { name: "Sem Custo" });
+  assert.equal(r.ok, false);
+  assert.equal(mage.mp, mpBefore);
+  assert.equal(Number.isFinite(mage.mp), true);
+});
+test("CAST_SPELL sem target retorna ok:false sem consumir Acao Maior nem lancar excecao", () => {
+  const { dispatchAction, createTurnState } = require("../src/engine/turnEngine");
+  const mage = createCharacter({ name: "M", H: 4, R: 3 });
+  const ts = createTurnState(mage);
+  const spell = { name: "Raio", cost: 1, diceCount: 1 };
+  const r = dispatchAction(
+    { type: "CAST_SPELL", spell, mode: "attack" },
+    { actor: mage, turnState: ts, rng: seq([4, 2]) }
+  );
+  assert.equal(r.ok, false);
+  assert.equal(ts.hasMajorAction, true);
+  assert.equal(mage.mp, mage.maxMp);
+});
+test("Guarda via dispatchAction propaga +2 FD em magia no fluxo real", () => {
+  const { dispatchAction, createTurnState } = require("../src/engine/turnEngine");
+  const caster = createCharacter({ name: "M", H: 4, R: 3 });
+  const guard = createCharacter({ name: "G", H: 2, A: 2, R: 5 });
+
+  const tsGuard = createTurnState(guard);
+  const guardRes = dispatchAction({ type: "GUARD" }, { actor: guard, turnState: tsGuard });
+  assert.equal(guardRes.ok, true);
+  assert.equal(guard.isGuarding, true);
+
+  const spell = { name: "Raio", cost: 1, diceCount: 1 };
+  const dmgComGuarda = dispatchAction(
+    { type: "CAST_SPELL", target: guard, spell, mode: "attack" },
+    { actor: caster, turnState: createTurnState(caster), rng: seq([4, 3]) }
+  ).result.damage;
+
+  const noGuard = createCharacter({ name: "NG", H: 2, A: 2, R: 5 });
+  const dmgSemGuarda = dispatchAction(
+    { type: "CAST_SPELL", target: noGuard, spell, mode: "attack" },
+    { actor: caster, turnState: createTurnState(caster), rng: seq([4, 3]) }
+  ).result.damage;
+
+  assert.equal(dmgSemGuarda - dmgComGuarda, 1);
+});
+test("Guarda via dispatchAction propaga +2 FD em magia no fluxo real", () => {
+  const { dispatchAction, createTurnState } = require("../src/engine/turnEngine");
+  const caster = createCharacter({ name: "M", H: 4, R: 3 });
+  const guard = createCharacter({ name: "G", H: 2, A: 2, R: 5 });
+
+  const tsGuard = createTurnState(guard);
+  const guardRes = dispatchAction({ type: "GUARD" }, { actor: guard, turnState: tsGuard });
+  assert.equal(guardRes.ok, true);
+  assert.equal(guard.isGuarding, true);
+
+  const spell = { name: "Raio", cost: 1, diceCount: 1 };
+  const dmgComGuarda = dispatchAction(
+    { type: "CAST_SPELL", target: guard, spell, mode: "attack" },
+    { actor: caster, turnState: createTurnState(caster), rng: seq([4, 3]) }
+  ).result.damage;
+
+  const noGuard = createCharacter({ name: "NG", H: 2, A: 2, R: 5 });
+  const dmgSemGuarda = dispatchAction(
+    { type: "CAST_SPELL", target: noGuard, spell, mode: "attack" },
+    { actor: caster, turnState: createTurnState(caster), rng: seq([4, 3]) }
+  ).result.damage;
+
+  assert.equal(dmgSemGuarda - dmgComGuarda, 1);
+});
+test("JUMP via dispatchAction move 2 casas no sucesso e atualiza pos/facing", () => {
+  const { dispatchAction, createTurnState } = require("../src/engine/turnEngine");
+  const jumper = createCharacter({ name: "Saltador", H: 4, R: 3 });
+  jumper.pos = { x: 2, y: 2 };
+  jumper.facing = "s";
+  const ts = createTurnState(jumper);
+
+  const res = dispatchAction(
+    { type: "JUMP", to: { x: 4, y: 2 } },
+    { actor: jumper, turnState: ts, rng: seq([3]), combatants: [jumper] }
+  );
+
+  assert.equal(res.ok, true);
+  assert.equal(res.jump.success, true);
+  assert.deepEqual(jumper.pos, { x: 4, y: 2 });
+  assert.equal(jumper.facing, "e");
+  assert.equal(ts.hasMoved, true);
+});
+
+test("JUMP via dispatchAction na falha move 1 casa, gasta 2c e aplica Caido (prone)", () => {
+  const { dispatchAction, createTurnState } = require("../src/engine/turnEngine");
+  const { hasCondition } = require("../src/rules/conditions");
+  const jumper = createCharacter({ name: "Tropeco", H: 1, R: 3 });
+  jumper.pos = { x: 2, y: 2 };
+  jumper.facing = "n";
+  const ts = createTurnState(jumper);
+  const startMov = ts.movementRemaining;
+
+  const res = dispatchAction(
+    { type: "JUMP", to: { x: 2, y: 4 } },
+    { actor: jumper, turnState: ts, rng: seq([1]), combatants: [jumper] }
+  );
+
+  assert.equal(res.ok, true);
+  assert.equal(res.jump.success, false);
+  assert.deepEqual(jumper.pos, { x: 2, y: 3 });
+  assert.equal(jumper.facing, "s");
+  assert.equal(startMov - ts.movementRemaining, 2);
+  assert.equal(hasCondition(jumper, "prone"), true);
+});
+
+test("JUMP via dispatchAction dispara OpportunityAttackTriggered ao sair de adjacencia", () => {
+  const { dispatchAction, createTurnState } = require("../src/engine/turnEngine");
+  const jumper = createCharacter({ name: "Alvo", H: 4, R: 3, team: "A" });
+  const enemy = createCharacter({ name: "Guarda", H: 3, R: 3, team: "B" });
+  jumper.pos = { x: 2, y: 2 };
+  enemy.pos = { x: 3, y: 2 };
+  const ts = createTurnState(jumper);
+
+  const res = dispatchAction(
+    { type: "JUMP", to: { x: 0, y: 2 } },
+    { actor: jumper, turnState: ts, rng: seq([4]), combatants: [jumper, enemy] }
+  );
+
+  assert.equal(res.ok, true);
+  assert.deepEqual(jumper.pos, { x: 0, y: 2 });
+  assert.ok(Array.isArray(res.opportunityAttackers));
+  assert.ok(res.opportunityAttackers.includes(enemy.id));
+  assert.ok(res.events.some(ev => ev.type === "OpportunityAttackTriggered"));
+});
