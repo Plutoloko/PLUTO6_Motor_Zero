@@ -4,6 +4,7 @@ const { rollD6 } = require("../rules/dice");
 const { createEvent, attachEvents } = require("./actionEvents");
 const { canActInTurn, getEffectiveMovement } = require("../rules/conditions");
 const {
+  getDistance,
   getStepCost,
   getOpportunityAttackers,
   standUpFromProne,
@@ -69,7 +70,8 @@ function rollInitiative(combatants, rng) {
 // Cria estado inicial do turno de um combatente
 function createTurnState(actor) {
   const allowed = actor.hp > 0 && canActInTurn(actor);
-  const movementRemaining = allowed ? getTurnMovement(actor) : 0;
+  const movementMax = allowed ? getTurnMovement(actor) : 0;
+  const movementRemaining = allowed ? getEffectiveMovement(actor, movementMax) : 0;
 
   return {
     actorId: actor.id,
@@ -79,7 +81,8 @@ function createTurnState(actor) {
     hasMinorAction: allowed,
     hasReaction: allowed,
     guardBonus: 0,
-    movementMax: movementRemaining,
+    hasGuarded: false,
+    movementMax,
     movementRemaining
   };
 }
@@ -97,8 +100,23 @@ function validateMoveAction(actor, turnState, action, combatants = []) {
   if (turnState.phase !== TURN_PHASES.ACTION_PHASE || !turnState.canAct) {
     return { ok: false, reason: "Personagem nao pode agir nesta fase." };
   }
+  if (turnState.hasGuarded) {
+    return { ok: false, reason: "Personagem em Guarda nao pode mover-se apos assumir Guarda." };
+  }
   if (!actor.pos || !action.to) {
     return { ok: false, reason: "Posicao de origem ou destino ausente." };
+  }
+
+  const stepDist = getDistance(actor.pos, action.to);
+  if (stepDist !== 1) {
+    return { ok: false, reason: `Movimento exige passo adjacente de 1 casa (distancia ${stepDist}).` };
+  }
+
+  const occupied = combatants.some(
+    c => c && c.id !== actor.id && c.hp > 0 && c.pos && c.pos.x === action.to.x && c.pos.y === action.to.y
+  );
+  if (occupied) {
+    return { ok: false, reason: "Casa de destino ocupada por outra criatura." };
   }
 
   const stepCost = getStepCost(Boolean(action.difficultTerrain));
@@ -106,7 +124,12 @@ function validateMoveAction(actor, turnState, action, combatants = []) {
     return { ok: false, reason: `Movimento insuficiente (custo ${stepCost}c).` };
   }
 
-  const enemies = combatants.filter(c => c.id !== actor.id);
+  const enemies = combatants.filter(c => {
+    if (!c || c.id === actor.id) return false;
+    if (actor.team && c.team) return c.team !== actor.team;
+    return true;
+  });
+
   const opportunityAttackers = getOpportunityAttackers(
     actor,
     actor.pos,
@@ -208,6 +231,7 @@ function executeGuardAction(turnState) {
 
   turnState.hasMajorAction = false;
   turnState.guardBonus = GUARD_DEFENSE_BONUS;
+  turnState.hasGuarded = true;
   syncTurnPhase(turnState);
   return attachEvents({
     ok: true,

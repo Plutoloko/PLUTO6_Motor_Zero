@@ -4,6 +4,7 @@ const { GUARD_FD_BONUS, CONCENTRATION_MIN_TARGET } = require("../data/config");
 const { createCharacter } = require("./character");
 const { rollD6, formatRoll } = require("./dice");
 const { createEvent, attachEvents } = require("../engine/actionEvents");
+const { getConditionModifiers, canUseReactions, handleDamageOrPushConditions } = require("./conditions");
 
 function rollPhysicalAttack(attacker, attackType = "melee", rng) {
   const attrName = attackType === "ranged" ? "PdF" : "F";
@@ -33,10 +34,18 @@ function resolveDodge(fa, defender, coverBonus = 0, rng) {
 }
 
 function getElementMultiplier(defender, element) {
-  if (!element || element === "physical") return { mult: 1, label: "1x (Normal)" };
-  if (defender.elemental.immune.includes(element)) return { mult: 0, label: "0x (IMUNE)" };
-  if (defender.elemental.weak.includes(element)) return { mult: 2, label: "2x (FRAQUEZA)" };
-  if (defender.elemental.resist.includes(element)) return { mult: 0.5, label: "1/2x (RESISTÊNCIA)" };
+  if (!defender || !defender.elemental || !element) {
+    return { mult: 1, label: "1x (Normal)" };
+  }
+  if (Array.isArray(defender.elemental.immune) && defender.elemental.immune.includes(element)) {
+    return { mult: 0, label: "0x (IMUNE)" };
+  }
+  if (Array.isArray(defender.elemental.weak) && defender.elemental.weak.includes(element)) {
+    return { mult: 2, label: "2x (FRAQUEZA)" };
+  }
+  if (Array.isArray(defender.elemental.resist) && defender.elemental.resist.includes(element)) {
+    return { mult: 0.5, label: "1/2x (RESISTÊNCIA)" };
+  }
   return { mult: 1, label: "1x (Normal)" };
 }
 
@@ -88,6 +97,9 @@ function executePhysicalAttack(
   logs.push(`--- ${attacker.name} ataca ${defender.name} (${attackType.toUpperCase()} | Elem: ${element} | Reação: ${reaction.toUpperCase()}) ---`);
 
   const atk = rollPhysicalAttack(attacker, attackType, rng);
+  const atkMods = getConditionModifiers(attacker);
+  const atkCondMod = (attackType === "melee" ? atkMods.meleeHMod : atkMods.rangedHMod) + atkMods.allTestsMod;
+  atk.fa = Math.max(0, atk.fa + atkCondMod);
   logs.push(`[ATAQUE] ${formatRoll(atk.roll)}`);
 
   if (atk.isAutoMiss) {
@@ -100,8 +112,9 @@ function executePhysicalAttack(
 
   let rawDamage = 0;
 
-  if (reaction === "dodge") {
-    const dodge = resolveDodge(atk.fa, defender, coverBonus, rng);
+  const defMods = getConditionModifiers(defender);
+  if (reaction === "dodge" && canUseReactions(defender) && !defMods.isHelpless) {
+    const dodge = resolveDodge(atk.fa, defender, coverBonus + defMods.dodgeHMod + defMods.allTestsMod, rng);
     logs.push(`[ESQUIVA] ${formatRoll(dodge.defRoll)}`);
     logs.push(`-> Esquiva = H(${dodge.effectiveH}) + Bônus(${defender.dodgeBonus}) + Cob(${dodge.coverBonus}) + Dado(${dodge.defRoll.total}) = ${dodge.dodgeTotal} vs FA(${atk.fa})`);
 
@@ -112,11 +125,16 @@ function executePhysicalAttack(
     }
     rawDamage = Math.max(0, atk.fa - defender.stats.A);
     logs.push(`-> FALHOU NA ESQUIVA! Sem FD — desconta apenas Armadura A(${defender.stats.A}) -> Base: ${rawDamage}`);
+  } else if (defMods.isHelpless) {
+    rawDamage = Math.max(0, atk.fa - defender.stats.A);
+    logs.push(`-> INDEFESO! Sem FD ? desconta apenas Armadura A(${defender.stats.A}) -> Base: ${rawDamage}`);
   } else {
     const def = rollDefense(defender, isGuarding, coverBonus, rng);
+    const defCondMod = defMods.fdMod + (attackType === "melee" ? defMods.meleeFdMod : 0) + defMods.allTestsMod;
+    const effectiveFd = Math.max(0, def.fd + defCondMod);
     logs.push(`[DEFESA] ${formatRoll(def.roll)}`);
-    logs.push(`-> FD = H(${defender.stats.H}) + A(${def.effectiveA}) + Guarda(${def.guardBonus}) + Cob(${def.coverBonus}) + Dado(${def.roll.total}) = ${def.fd}`);
-    rawDamage = Math.max(0, atk.fa - def.fd);
+    logs.push(`-> FD = H(${defender.stats.H}) + A(${def.effectiveA}) + Guarda(${def.guardBonus}) + Cob(${def.coverBonus}) + Dado(${def.roll.total}) = ${effectiveFd}`);
+    rawDamage = Math.max(0, atk.fa - effectiveFd);
   }
 
   const { finalDamage, multLabel } = calculateFinalDamage(rawDamage, defender, element, flatReduction);
@@ -125,8 +143,12 @@ function executePhysicalAttack(
   logs.push(`-> Matriz: ${multLabel} | Redução fixa: -${flatReduction} | Dano final: ${finalDamage}`);
   logs.push(`-> PV restante de ${defender.name}: ${defender.hp}/${defender.maxHp}`);
 
+  if (finalDamage > 0) {
+    handleDamageOrPushConditions(defender);
+  }
+
   let deathTest = null;
-  if (defender.hp === 0) {
+  if (finalDamage > 0 && defender.hp === 0) {
     deathTest = resolveDeathTest(defender, rng);
     logs.push(...deathTest.logs);
   }

@@ -97,7 +97,11 @@ function spawnMonsterFromCatalog(monsterId, { id = null, pos = { x: 0, y: 0 }, f
       id: resolvedId,
       name: entry.name,
       ...entry.stats,
-      elemental: entry.elemental
+      elemental: {
+        immune: Array.isArray(entry.elemental?.immune) ? [...entry.elemental.immune] : [],
+        resist: Array.isArray(entry.elemental?.resist) ? [...entry.elemental.resist] : [],
+        weak: Array.isArray(entry.elemental?.weak) ? [...entry.elemental.weak] : []
+      }
     }),
     {
       id: resolvedId,

@@ -2,8 +2,8 @@
 
 const { rollD6, rollWildD6, formatRoll } = require("./dice");
 const { spendMp } = require("./resources");
-const { hasCondition, canCastSpells, addCondition } = require("./conditions");
-const { rollDefense, calculateFinalDamage } = require("./combat");
+const { hasCondition, canCastSpells, canActInTurn, handleDamageOrPushConditions, addCondition } = require("./conditions");
+const { rollDefense, calculateFinalDamage, resolveDeathTest } = require("./combat");
 const { getBossControlBonus } = require("./progression");
 
 const COMPLEXITY_MULTIPLIER = 5;
@@ -27,6 +27,9 @@ function checkSomaticConcentration(caster, rng) {
 
 // Valida se o conjurador pode lancar a magia (Silenciado, Somatico 4B, Hx5 e PM)
 function validateSpellCast(caster, spell, { discounts = 0, ignoreComplexityLimit = false, rng } = {}) {
+  if (!canActInTurn(caster)) {
+    return { ok: false, reason: `${caster.name} nao pode agir para conjurar.` };
+  }
   if (!canCastSpells(caster)) {
     return { ok: false, reason: `${caster.name} esta Silenciado e nao pode conjurar.` };
   }
@@ -96,9 +99,16 @@ function castAttackSpell(caster, target, spell, { discounts = 0, coverBonus = 0,
   const { finalDamage, multLabel } = calculateFinalDamage(baseDamage, target, spell.element || "physical");
 
   target.hp = Math.max(0, target.hp - finalDamage);
+  if (finalDamage > 0) handleDamageOrPushConditions(target);
   logs.push(`-> FA ${fa} vs FD ${def.fd} | Matriz: ${multLabel} | Dano: ${finalDamage}`);
 
-  return { ok: true, spentMp: check.spentMp, damage: finalDamage, roll, logs };
+  let deathTest = null;
+  if (finalDamage > 0 && target.hp === 0) {
+    deathTest = resolveDeathTest(target, rng);
+    logs.push(...deathTest.logs);
+  }
+
+  return { ok: true, spentMp: check.spentMp, damage: finalDamage, deathTest, roll, logs };
 }
 
 // Magia de Area (Regra 3B): alvo testa H ou R; se passar sofre metade do dano
@@ -118,9 +128,15 @@ function castAreaSpell(caster, target, spell, { discounts = 0, rng } = {}) {
   const rawDamage = saved ? Math.floor(spellPower * HALF_DAMAGE_MULTIPLIER) : spellPower;
   const { finalDamage, multLabel } = calculateFinalDamage(rawDamage, target, spell.element || "physical");
   target.hp = Math.max(0, target.hp - finalDamage);
+  if (finalDamage > 0) handleDamageOrPushConditions(target);
 
   const logs = [`[MAGIA AREA] ${spell.name}: Poder ${spellPower} vs ${resistAttr}(${saveTotal}) -> ${saved ? "1/2 DANO" : "CHEIO"} | ${multLabel} | Dano: ${finalDamage}`];
-  return { ok: true, spentMp: check.spentMp, saved, damage: finalDamage, logs };
+  let deathTest = null;
+  if (finalDamage > 0 && target.hp === 0) {
+    deathTest = resolveDeathTest(target, rng);
+    logs.push(...deathTest.logs);
+  }
+  return { ok: true, spentMp: check.spentMp, saved, damage: finalDamage, deathTest, logs };
 }
 
 // Disputa Magica (H + 1d6! vs R/H + 1d6 + Bonus Anti-Stun-Lock de Chefe)
@@ -129,8 +145,6 @@ function castContestSpell(caster, target, spell, { discounts = 0, rng } = {}) {
   if (!check.ok) return { ok: false, reason: check.reason, logs: [check.reason] };
 
   const logs = [`[DISPUTA MAGICA] ${caster.name} lancou ${spell.name} em ${target.name} (${check.spentMp} PM).`];
-  const conc = applyConcentration(caster, spell);
-  if (conc.replaced) logs.push(`-> Concentracao anterior encerrada: ${conc.replaced}.`);
 
   const casterRoll = rollWildD6(DEFAULT_SPELL_DICE, rng);
   const targetRoll = rollD6(rng);
@@ -141,8 +155,12 @@ function castContestSpell(caster, target, spell, { discounts = 0, rng } = {}) {
   const targetTotal = target.stats[resistAttr] + targetRoll.total + bossBonus;
   const success = casterTotal >= targetTotal;
 
-  if (success && spell.appliesCondition) {
-    addCondition(target, spell.appliesCondition);
+  if (success) {
+    const conc = applyConcentration(caster, spell);
+    if (conc.replaced) logs.push(`-> Concentracao anterior encerrada: ${conc.replaced}.`);
+    if (spell.appliesCondition) {
+      addCondition(target, spell.appliesCondition);
+    }
   }
 
   logs.push(`-> Conjurador: ${casterTotal} vs Alvo (${resistAttr}+${bossBonus}): ${targetTotal} -> ${success ? "SUCESSO" : "RESISTIU"}`);
