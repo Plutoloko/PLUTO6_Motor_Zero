@@ -14,6 +14,7 @@ const SPELLS_DIR = path.join(__dirname, "..", "..", "data", "spells");
 
 // Cache em memoria: consulta O(1) durante o combate sem tocar no disco
 let spellsCache = null;
+let spawnCount = 0;
 
 function validateSpellEntry(spell, sourceFile = "unknown") {
   if (!spell || typeof spell !== "object") {
@@ -91,7 +92,7 @@ function spawnMonsterFromCatalog(monsterId, { id = null, pos = { x: 0, y: 0 }, f
     throw new Error(`Monstro nao encontrado no catalogo: ${monsterId}`);
   }
 
-  const resolvedId = id || entry.id;
+  const resolvedId = id || `${entry.id}_${++spawnCount}`;
   const unit = Object.assign(
     createCharacter({
       id: resolvedId,

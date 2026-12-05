@@ -88,6 +88,12 @@ function getEffectiveMovement(character, baseMovement) {
   return baseMovement;
 }
 
+// Orçamento de movimento do turno: Caído não zera (levantar-se é pago com ele)
+function getMovementBudget(character, baseMovement) {
+  const conditions = character.conditions.filter(id => id !== "prone");
+  return getEffectiveMovement({ ...character, conditions }, baseMovement);
+}
+
 function canActInTurn(character) {
   return !character.conditions.some(id => CONDITIONS[id] && CONDITIONS[id].losesTurn);
 }
@@ -128,6 +134,7 @@ module.exports = {
   removeCondition,
   getConditionModifiers,
   getEffectiveMovement,
+  getMovementBudget,
   canActInTurn,
   canUseReactions,
   canCastSpells,

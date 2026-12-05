@@ -3,7 +3,7 @@
 const { rollD6, rollWildD6, formatRoll } = require("./dice");
 const { spendMp } = require("./resources");
 const { hasCondition, canCastSpells, canActInTurn, handleDamageOrPushConditions, addCondition } = require("./conditions");
-const { rollDefense, calculateFinalDamage, resolveDeathTest } = require("./combat");
+const { rollDefense, calculateFinalDamage, resolveDeathTest, checkConcentration } = require("./combat");
 const { getBossControlBonus } = require("./progression");
 
 const COMPLEXITY_MULTIPLIER = 5;
@@ -27,6 +27,9 @@ function checkSomaticConcentration(caster, rng) {
 
 // Valida se o conjurador pode lancar a magia (Silenciado, Somatico 4B, Hx5 e PM)
 function validateSpellCast(caster, spell, { discounts = 0, ignoreComplexityLimit = false, rng } = {}) {
+  if (caster.hp <= 0) {
+    return { ok: false, reason: `${caster.name} esta com 0 PV e nao pode conjurar.` };
+  }
   if (!canActInTurn(caster)) {
     return { ok: false, reason: `${caster.name} nao pode agir para conjurar.` };
   }
@@ -99,7 +102,13 @@ function castAttackSpell(caster, target, spell, { discounts = 0, coverBonus = 0,
   const { finalDamage, multLabel } = calculateFinalDamage(baseDamage, target, spell.element || "physical");
 
   target.hp = Math.max(0, target.hp - finalDamage);
-  if (finalDamage > 0) handleDamageOrPushConditions(target);
+  if (finalDamage > 0) {
+    handleDamageOrPushConditions(target);
+    if (target.activeConcentration) {
+      const conc = checkConcentration(target, finalDamage, rng);
+      if (!conc.kept) target.activeConcentration = null;
+    }
+  }
   logs.push(`-> FA ${fa} vs FD ${def.fd} | Matriz: ${multLabel} | Dano: ${finalDamage}`);
 
   let deathTest = null;
@@ -128,7 +137,13 @@ function castAreaSpell(caster, target, spell, { discounts = 0, rng } = {}) {
   const rawDamage = saved ? Math.floor(spellPower * HALF_DAMAGE_MULTIPLIER) : spellPower;
   const { finalDamage, multLabel } = calculateFinalDamage(rawDamage, target, spell.element || "physical");
   target.hp = Math.max(0, target.hp - finalDamage);
-  if (finalDamage > 0) handleDamageOrPushConditions(target);
+  if (finalDamage > 0) {
+    handleDamageOrPushConditions(target);
+    if (target.activeConcentration) {
+      const conc = checkConcentration(target, finalDamage, rng);
+      if (!conc.kept) target.activeConcentration = null;
+    }
+  }
 
   const logs = [`[MAGIA AREA] ${spell.name}: Poder ${spellPower} vs ${resistAttr}(${saveTotal}) -> ${saved ? "1/2 DANO" : "CHEIO"} | ${multLabel} | Dano: ${finalDamage}`];
   let deathTest = null;

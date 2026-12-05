@@ -2,7 +2,7 @@
 
 const { rollD6 } = require("../rules/dice");
 const { createEvent, attachEvents } = require("./actionEvents");
-const { canActInTurn, getEffectiveMovement } = require("../rules/conditions");
+const { canActInTurn, getEffectiveMovement, getMovementBudget } = require("../rules/conditions");
 const {
   getDistance,
   getStepCost,
@@ -47,7 +47,7 @@ function resolveTopDownFacing(fromPos, toPos, currentFacing = "s") {
 // Calcula movimento total do personagem no turno (base + H, ajustado por condicoes)
 function getTurnMovement(character) {
   const rawMove = BASE_MOVEMENT + (character.stats?.H || 0);
-  return getEffectiveMovement(character, rawMove);
+  return getMovementBudget(character, rawMove);
 }
 
 // Ordena combatentes por iniciativa (H + 1d6, desempate por H e id)
@@ -71,7 +71,6 @@ function rollInitiative(combatants, rng) {
 function createTurnState(actor) {
   const allowed = actor.hp > 0 && canActInTurn(actor);
   const movementMax = allowed ? getTurnMovement(actor) : 0;
-  const movementRemaining = allowed ? getEffectiveMovement(actor, movementMax) : 0;
 
   return {
     actorId: actor.id,
@@ -83,7 +82,7 @@ function createTurnState(actor) {
     guardBonus: 0,
     hasGuarded: false,
     movementMax,
-    movementRemaining
+    movementRemaining: movementMax
   };
 }
 
@@ -102,6 +101,9 @@ function validateMoveAction(actor, turnState, action, combatants = []) {
   }
   if (turnState.hasGuarded) {
     return { ok: false, reason: "Personagem em Guarda nao pode mover-se apos assumir Guarda." };
+  }
+  if (getEffectiveMovement(actor, 1) === 0) {
+    return { ok: false, reason: "Condicao impede andar (levante-se ou solte-se)." };
   }
   if (!actor.pos || !action.to) {
     return { ok: false, reason: "Posicao de origem ou destino ausente." };

@@ -104,8 +104,8 @@ function standUpFromProne(character, maxMovement, remainingMovement) {
 
 // Salto Mundano (2c, F ou H + 1d6 >= 5): falha percorre 1c, gasta 2c e fica Caido
 function attemptMundaneJump(character, remainingMovement, { attr = "H", rng } = {}) {
-  const effectiveMove = getEffectiveMovement(character, remainingMovement);
-  if (effectiveMove < JUMP_MOVEMENT_COST) {
+  const cannotMove = getEffectiveMovement(character, 1) === 0;
+  if (cannotMove || remainingMovement < JUMP_MOVEMENT_COST) {
     return { ok: false, reason: `Movimento insuficiente para saltar (precisa de ${JUMP_MOVEMENT_COST}c).` };
   }
 

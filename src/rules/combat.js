@@ -4,7 +4,8 @@ const { GUARD_FD_BONUS, CONCENTRATION_MIN_TARGET } = require("../data/config");
 const { createCharacter } = require("./character");
 const { rollD6, formatRoll } = require("./dice");
 const { createEvent, attachEvents } = require("../engine/actionEvents");
-const { getConditionModifiers, canUseReactions, handleDamageOrPushConditions } = require("./conditions");
+const { getConditionModifiers, canActInTurn, canUseReactions, handleDamageOrPushConditions, addCondition } = require("./conditions");
+const { shouldRollDeathTest } = require("./progression");
 
 function rollPhysicalAttack(attacker, attackType = "melee", rng) {
   const attrName = attackType === "ranged" ? "PdF" : "F";
@@ -69,21 +70,36 @@ function checkConcentration(caster, damageTaken, rng) {
 }
 
 function resolveDeathTest(defender, rng) {
+  const logs = [`[TESTE DE MORTE] ${defender.name} chegou a 0 PV!`];
+
+  if (!shouldRollDeathTest(defender)) {
+    addCondition(defender, "unconscious");
+    logs.push(`-> LACAIO DERROTADO! ${defender.name} cai sem Teste de Morte.`);
+    return { status: "defeated_minion", roll: null, logs };
+  }
+
+  if (defender.conditions.includes("dying_next_round")) {
+    logs.push(`-> ESTADO CR?TICO MANTIDO! ${defender.name} j? est? em risco de morte na pr?xima rodada.`);
+    return { status: "dying_next_round", roll: null, logs };
+  }
+
   const deathRoll = rollD6(rng);
-  const logs = [`[TESTE DE MORTE] ${defender.name} chegou a 0 PV! ${formatRoll(deathRoll)}`];
+  logs[0] = `[TESTE DE MORTE] ${defender.name} chegou a 0 PV! ${formatRoll(deathRoll)}`;
 
   if (deathRoll.isFumble) {
     defender.hp = 1;
     if (!defender.conditions.includes("disoriented")) defender.conditions.push("disoriented");
-    logs.push(`-> SOBREVIVEU POR UM FIO! ${defender.name} retorna com 1 PV (condição: disoriented).`);
+    logs.push(`-> SOBREVIVEU POR UM FIO! ${defender.name} retorna com 1 PV (condi??o: disoriented).`);
     return { status: "revived_disoriented", roll: deathRoll, logs };
   }
 
   if (deathRoll.isCrit) {
-    logs.push(`-> ESTADO CRÍTICO! ${defender.name} morre na próxima rodada se não for curado!`);
+    if (!defender.conditions.includes("dying_next_round")) defender.conditions.push("dying_next_round");
+    logs.push(`-> ESTADO CR?TICO! ${defender.name} morre na pr?xima rodada se n?o for curado!`);
     return { status: "dying_next_round", roll: deathRoll, logs };
   }
 
+  addCondition(defender, "unconscious");
   logs.push(`-> ${defender.name} caiu inconsciente / derrotado (0 PV)!`);
   return { status: "unconscious", roll: deathRoll, logs };
 }
@@ -94,6 +110,11 @@ function executePhysicalAttack(
   { attackType = "melee", reaction = "defend", isGuarding = false, coverBonus = 0, element = "physical", flatReduction = 0, rng, verbose = false } = {}
 ) {
   const logs = [];
+  if (attacker.hp <= 0 || !canActInTurn(attacker)) {
+    const reason = `${attacker.name} nao pode atacar (0 PV ou condicao impeditiva).`;
+    logs.push(reason);
+    return attachEvents({ ok: false, hit: false, damage: 0, deathTest: null, reason, logs }, []);
+  }
   logs.push(`--- ${attacker.name} ataca ${defender.name} (${attackType.toUpperCase()} | Elem: ${element} | Reação: ${reaction.toUpperCase()}) ---`);
 
   const atk = rollPhysicalAttack(attacker, attackType, rng);
@@ -145,6 +166,11 @@ function executePhysicalAttack(
 
   if (finalDamage > 0) {
     handleDamageOrPushConditions(defender);
+    if (defender.activeConcentration) {
+      const conc = checkConcentration(defender, finalDamage, rng);
+      logs.push(conc.log);
+      if (!conc.kept) defender.activeConcentration = null;
+    }
   }
 
   let deathTest = null;
