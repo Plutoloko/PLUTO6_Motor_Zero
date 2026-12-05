@@ -1,35 +1,33 @@
-// combat.js — Combate Físico, FA vs Esquiva, Matriz Elemental e Regra de Morte (PLUTO 6 v3.1.1 — Bloco 2)
+// combat.js — Motor puro de combate físico, Esquiva, Matriz e Morte (PLUTO 6 v3.1.1)
 
+const { GUARD_FD_BONUS, CONCENTRATION_MIN_TARGET } = require("./config");
 const { createCharacter } = require("./character");
 const { rollD6, formatRoll } = require("./dice");
 
-function rollPhysicalAttack(attacker, attackType = "melee") {
+function rollPhysicalAttack(attacker, attackType = "melee", rng) {
   const attrName = attackType === "ranged" ? "PdF" : "F";
   const baseAttr = attacker.stats[attrName];
-  const roll = rollD6();
-
+  const roll = rollD6(rng);
   const effectiveAttr = roll.isCrit ? baseAttr * 2 : baseAttr;
   const fa = attacker.stats.H + effectiveAttr + roll.total;
 
   return { attrName, baseAttr, effectiveAttr, roll, fa, isAutoMiss: roll.isFumble };
 }
 
-function rollDefense(defender, isGuarding = false, coverBonus = 0) {
-  const roll = rollD6();
+function rollDefense(defender, isGuarding = false, coverBonus = 0, rng) {
+  const roll = rollD6(rng);
   const effectiveA = roll.isCrit ? defender.stats.A * 2 : defender.stats.A;
-  const guardBonus = isGuarding ? 2 : 0;
+  const guardBonus = isGuarding ? GUARD_FD_BONUS : 0;
   const fd = defender.stats.H + effectiveA + guardBonus + coverBonus + roll.total;
 
   return { effectiveA, guardBonus, coverBonus, roll, fd };
 }
 
-function resolveDodge(fa, defender, coverBonus = 0) {
-  const defRoll = rollD6();
-  // Regra 3B: Crítico (6) na Esquiva dobra H
+function resolveDodge(fa, defender, coverBonus = 0, rng) {
+  const defRoll = rollD6(rng);
   const effectiveH = defRoll.isCrit ? defender.stats.H * 2 : defender.stats.H;
   const dodgeTotal = effectiveH + defender.dodgeBonus + coverBonus + defRoll.total;
 
-  // Regra 1B: Empate favorece o atacante (Esquiva > FA)
   return { defRoll, effectiveH, coverBonus, dodgeTotal, dodged: dodgeTotal > fa };
 }
 
@@ -43,7 +41,6 @@ function getElementMultiplier(defender, element) {
 
 function calculateFinalDamage(rawDamage, defender, element = "physical", flatReduction = 0) {
   if (rawDamage <= 0) return { finalDamage: 0, multLabel: "N/A" };
-
   const { mult, label } = getElementMultiplier(defender, element);
   if (mult === 0) return { finalDamage: 0, multLabel: label };
 
@@ -52,98 +49,96 @@ function calculateFinalDamage(rawDamage, defender, element = "physical", flatRed
   return { finalDamage, multLabel: label };
 }
 
-function checkConcentration(caster, damageTaken) {
-  // Regra 6A: meta = max(5, floor(dano / 2))
-  const target = Math.max(5, Math.floor(damageTaken / 2));
-  const roll = rollD6();
+function checkConcentration(caster, damageTaken, rng) {
+  const target = Math.max(CONCENTRATION_MIN_TARGET, Math.floor(damageTaken / 2));
+  const roll = rollD6(rng);
   const total = caster.stats.R + roll.total;
   const kept = total >= target;
-  console.log(`[CONCENTRAÇÃO] ${formatRoll(roll)} -> R(${caster.stats.R}) + Dado(${roll.total}) = ${total} vs Meta(${target}) -> ${kept ? "MANTEVE" : "PERDEU"}`);
-  return kept;
+  const log = `[CONCENTRAÇÃO] ${formatRoll(roll)} -> R(${caster.stats.R}) + Dado(${roll.total}) = ${total} vs Meta(${target}) -> ${kept ? "MANTEVE" : "PERDEU"}`;
+  return { kept, total, target, roll, log };
 }
 
-function resolveDeathTest(defender) {
-  const deathRoll = rollD6();
-  console.log(`[TESTE DE MORTE] ${defender.name} chegou a 0 PV! ${formatRoll(deathRoll)}`);
+function resolveDeathTest(defender, rng) {
+  const deathRoll = rollD6(rng);
+  const logs = [`[TESTE DE MORTE] ${defender.name} chegou a 0 PV! ${formatRoll(deathRoll)}`];
 
   if (deathRoll.isFumble) {
     defender.hp = 1;
     if (!defender.conditions.includes("disoriented")) defender.conditions.push("disoriented");
-    console.log(`-> SOBREVIVEU POR UM FIO! ${defender.name} retorna com 1 PV (condição: disoriented).`);
-    return "revived_disoriented";
+    logs.push(`-> SOBREVIVEU POR UM FIO! ${defender.name} retorna com 1 PV (condição: disoriented).`);
+    return { status: "revived_disoriented", roll: deathRoll, logs };
   }
 
   if (deathRoll.isCrit) {
-    console.log(`-> ESTADO CRÍTICO! ${defender.name} morre na próxima rodada se não for curado!`);
-    return "dying_next_round";
+    logs.push(`-> ESTADO CRÍTICO! ${defender.name} morre na próxima rodada se não for curado!`);
+    return { status: "dying_next_round", roll: deathRoll, logs };
   }
 
-  console.log(`-> ${defender.name} caiu inconsciente / derrotado (0 PV)!`);
-  return "unconscious";
+  logs.push(`-> ${defender.name} caiu inconsciente / derrotado (0 PV)!`);
+  return { status: "unconscious", roll: deathRoll, logs };
 }
 
 function executePhysicalAttack(
   attacker,
   defender,
-  { attackType = "melee", reaction = "defend", isGuarding = false, coverBonus = 0, element = "physical", flatReduction = 0 } = {}
+  { attackType = "melee", reaction = "defend", isGuarding = false, coverBonus = 0, element = "physical", flatReduction = 0, rng, verbose = false } = {}
 ) {
-  console.log(`\n--- ${attacker.name} ataca ${defender.name} (${attackType.toUpperCase()} | Elem: ${element} | Reação: ${reaction.toUpperCase()}) ---`);
+  const logs = [];
+  logs.push(`--- ${attacker.name} ataca ${defender.name} (${attackType.toUpperCase()} | Elem: ${element} | Reação: ${reaction.toUpperCase()}) ---`);
 
-  const atk = rollPhysicalAttack(attacker, attackType);
-  console.log(`[ATAQUE] ${formatRoll(atk.roll)}`);
+  const atk = rollPhysicalAttack(attacker, attackType, rng);
+  logs.push(`[ATAQUE] ${formatRoll(atk.roll)}`);
 
   if (atk.isAutoMiss) {
-    console.log("-> FALHA CRÍTICA! O ataque errou automaticamente (0 de dano).");
-    return { hit: false, damage: 0 };
+    logs.push("-> FALHA CRÍTICA! O ataque errou automaticamente (0 de dano).");
+    if (verbose) console.log(logs.join("\n"));
+    return { hit: false, damage: 0, deathTest: null, logs };
   }
 
-  console.log(`-> FA = H(${attacker.stats.H}) + ${atk.attrName}(${atk.effectiveAttr}) + Dado(${atk.roll.total}) = ${atk.fa}`);
+  logs.push(`-> FA = H(${attacker.stats.H}) + ${atk.attrName}(${atk.effectiveAttr}) + Dado(${atk.roll.total}) = ${atk.fa}`);
 
   let rawDamage = 0;
 
   if (reaction === "dodge") {
-    const dodge = resolveDodge(atk.fa, defender, coverBonus);
-    console.log(`[ESQUIVA] ${formatRoll(dodge.defRoll)}`);
-    console.log(`-> Esquiva = H(${dodge.effectiveH}) + Bônus(${defender.dodgeBonus}) + Cob(${dodge.coverBonus}) + Dado(${dodge.defRoll.total}) = ${dodge.dodgeTotal} vs FA(${atk.fa})`);
+    const dodge = resolveDodge(atk.fa, defender, coverBonus, rng);
+    logs.push(`[ESQUIVA] ${formatRoll(dodge.defRoll)}`);
+    logs.push(`-> Esquiva = H(${dodge.effectiveH}) + Bônus(${defender.dodgeBonus}) + Cob(${dodge.coverBonus}) + Dado(${dodge.defRoll.total}) = ${dodge.dodgeTotal} vs FA(${atk.fa})`);
 
     if (dodge.dodged) {
-      console.log("-> ESQUIVOU! Nenhum dano sofrido.");
-      return { hit: false, damage: 0 };
+      logs.push("-> ESQUIVOU! Nenhum dano sofrido.");
+      if (verbose) console.log(logs.join("\n"));
+      return { hit: false, damage: 0, deathTest: null, logs };
     }
     rawDamage = Math.max(0, atk.fa - defender.stats.A);
-    console.log(`-> FALHOU NA ESQUIVA! Sem FD — desconta apenas Armadura A(${defender.stats.A}) -> Base: ${rawDamage}`);
+    logs.push(`-> FALHOU NA ESQUIVA! Sem FD — desconta apenas Armadura A(${defender.stats.A}) -> Base: ${rawDamage}`);
   } else {
-    const def = rollDefense(defender, isGuarding, coverBonus);
-    console.log(`[DEFESA] ${formatRoll(def.roll)}`);
-    console.log(`-> FD = H(${defender.stats.H}) + A(${def.effectiveA}) + Guarda(${def.guardBonus}) + Cob(${def.coverBonus}) + Dado(${def.roll.total}) = ${def.fd}`);
+    const def = rollDefense(defender, isGuarding, coverBonus, rng);
+    logs.push(`[DEFESA] ${formatRoll(def.roll)}`);
+    logs.push(`-> FD = H(${defender.stats.H}) + A(${def.effectiveA}) + Guarda(${def.guardBonus}) + Cob(${def.coverBonus}) + Dado(${def.roll.total}) = ${def.fd}`);
     rawDamage = Math.max(0, atk.fa - def.fd);
   }
 
   const { finalDamage, multLabel } = calculateFinalDamage(rawDamage, defender, element, flatReduction);
   defender.hp = Math.max(0, defender.hp - finalDamage);
 
-  console.log(`-> Matriz: ${multLabel} | Redução fixa: -${flatReduction} | Dano final: ${finalDamage}`);
-  console.log(`-> PV restante de ${defender.name}: ${defender.hp}/${defender.maxHp}`);
+  logs.push(`-> Matriz: ${multLabel} | Redução fixa: -${flatReduction} | Dano final: ${finalDamage}`);
+  logs.push(`-> PV restante de ${defender.name}: ${defender.hp}/${defender.maxHp}`);
 
+  let deathTest = null;
   if (defender.hp === 0) {
-    resolveDeathTest(defender);
+    deathTest = resolveDeathTest(defender, rng);
+    logs.push(...deathTest.logs);
   }
 
-  return { hit: finalDamage > 0, damage: finalDamage };
+  if (verbose) console.log(logs.join("\n"));
+  return { hit: finalDamage > 0, damage: finalDamage, deathTest, logs };
 }
 
 if (require.main === module) {
-  const hero = createCharacter({
-    name: "Guerreiro", F: 3, H: 2, R: 1, A: 2, dodgeBonus: 1,
-    elemental: { immune: [], resist: ["fire"], weak: ["water"] }
-  });
-  const boss = createCharacter({
-    name: "Ogre Chefe", F: 5, H: 2, R: 5, A: 3, isBoss: true,
-    elemental: { immune: [], resist: [], weak: ["fire"] }
-  });
-
-  executePhysicalAttack(hero, boss, { element: "fire", reaction: "defend", isGuarding: true });
-  executePhysicalAttack(boss, hero, { element: "water", reaction: "dodge" });
+  const hero = createCharacter({ name: "Guerreiro", F: 3, H: 2, R: 1, A: 2, dodgeBonus: 1 });
+  const boss = createCharacter({ name: "Ogre Chefe", F: 5, H: 2, R: 5, A: 3, isBoss: true });
+  executePhysicalAttack(hero, boss, { reaction: "defend", isGuarding: true, verbose: true });
+  executePhysicalAttack(boss, hero, { reaction: "dodge", verbose: true });
 }
 
 module.exports = {

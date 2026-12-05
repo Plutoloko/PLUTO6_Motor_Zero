@@ -1,12 +1,13 @@
-// dice.js — Motor 100% d6 (PLUTO 6 v3.1.1 — Bloco 2 fechado)
+// dice.js — Motor 100% d6 com suporte a RNG injetável (PLUTO 6 v3.1.1)
 
-function randomD6() {
-  return Math.floor(Math.random() * 6) + 1;
+const { DICE_SIDES } = require("./config");
+
+function defaultD6() {
+  return Math.floor(Math.random() * DICE_SIDES) + 1;
 }
 
-// 1d6 padrão (ataque físico, defesa, esquiva, testes)
-function rollD6() {
-  const value = randomD6();
+function rollD6(rng = defaultD6) {
+  const value = rng();
   return {
     type: "1d6",
     rolls: [value],
@@ -16,27 +17,25 @@ function rollD6() {
   };
 }
 
-// Xd6! Dado Selvagem (Regra 4A: apenas 1 dado é Selvagem; demais são 1d6 comuns)
-function rollWildD6(count = 1) {
+// Regra 4A: apenas 1 dado é Selvagem (explode no 6, Instabilidade no 1)
+function rollWildD6(count = 1, rng = defaultD6) {
   const wildRolls = [];
   const normalRolls = [];
   let explosions = 0;
 
-  // 1º dado: Dado Selvagem
-  let wildCurrent = randomD6();
+  let wildCurrent = rng();
   wildRolls.push(wildCurrent);
   const isCrit = wildCurrent === 6;
   const isUnstable = wildCurrent === 1;
 
   while (wildCurrent === 6) {
     explosions++;
-    wildCurrent = randomD6();
+    wildCurrent = rng();
     wildRolls.push(wildCurrent);
   }
 
-  // Demais dados: 1d6 comuns
   for (let i = 1; i < count; i++) {
-    normalRolls.push(randomD6());
+    normalRolls.push(rng());
   }
 
   const allRolls = [...wildRolls, ...normalRolls];
@@ -68,13 +67,6 @@ function formatRoll(result) {
     return `Rolou ${result.type}: Selvagem[${result.wildRolls.join(", ")}]${extra} -> Total ${result.total}${tagText}`;
   }
   return `Rolou ${result.type}: [${result.rolls.join(", ")}] -> Total ${result.total}${tagText}`;
-}
-
-if (require.main === module) {
-  console.log("=== TESTE DE DADOS (PLUTO 6 v3.1.1 — Bloco 2) ===");
-  console.log(`Comum:      ${formatRoll(rollD6())}`);
-  console.log(`Magia 1d6!: ${formatRoll(rollWildD6(1))}`);
-  console.log(`Magia 3d6!: ${formatRoll(rollWildD6(3))}`);
 }
 
 module.exports = { rollD6, rollWildD6, formatRoll };

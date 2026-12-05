@@ -81,3 +81,10 @@
 
 ## REGRA DE FLUXO E VERSIONAMENTO
 - **Registro Obrigatório:** Toda alteração ou ajuste de regra (mesmo pequeno) deve ser gravada imediatamente em `DECISOES_REVISAO_PLUTO6.md` e sincronizada no repositório `PLUTO6_Motor_Zero`.
+
+---
+
+## ARQUITETURA DO MOTOR (`PLUTO6_Motor_Zero`)
+- **Constantes centralizadas:** `config.js` concentra valores de regras (`GUARD_FD_BONUS`, `CONCENTRATION_MIN_TARGET`, `SMALL_AGILE_RACES`, etc.).
+- **Lógica pura separada de logs:** Funções retornam objetos com `{ ..., logs }` e aceitam `rng` injetável para compatibilidade tanto com terminal quanto com HTML/JS.
+- **Testes automatizados:** `npm test` (`node --test tests/*.test.js`) valida as regras pétreas de forma determinística.
