@@ -28,3 +28,10 @@ Cada cenario deve ser descrito e estruturado em termos de:
 - **Status:** Superf?cies interativas (`flammable`, `slippery`, `hazard`) e propaga??o de eventos integradas em `src/spatial/surfaces.js` e `src/engine/turnEngine.js`.
 - **Auditoria para IA externa:** `AUDITORIA_DEEPSEEK_CHECKPOINT4.md`.
 - **Pr?xima etapa:** Demo UI Top-Down 2D.
+
+
+---
+
+## Decisao Arquitetural ? Prioridade Total ao Motor Completo
+- A camada de **UI Top-Down 2D** permanece congelada ate a conclusao dos **Checkpoints 5 a 10**.
+- Roadmap detalhado registrado em `docs/ROADMAP_MOTOR_COMPLETO.md`.
