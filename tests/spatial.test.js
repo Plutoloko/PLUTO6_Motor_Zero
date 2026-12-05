@@ -121,7 +121,8 @@ test("dispatchAction aplica Cover do quadrado ocupado e respeita teto/alcance de
   });
 
   assert.equal(atkRes.ok, true);
-  assert.equal(atkRes.attackResult.dodge.coverBonus, 2);
+  assert.equal(atkRes.result.hit, true);
+  assert.equal(atkRes.result.logs.some(l => l.includes("Cob(2)")), true);
 
   const flyer = createCharacter({ id: "fly", name: "Aereo", F: 3, H: 4, R: 2, A: 2, team: "A" });
   flyer.pos = { x: 0, y: 0 };
