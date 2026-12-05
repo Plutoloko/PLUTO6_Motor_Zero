@@ -1,6 +1,9 @@
 // turnEngine.js — Iniciativa, maquina de estados do turno e acoes como objetos (PLUTO 6 v3.1.1)
 
 const { rollD6 } = require("../rules/dice");
+const { executePhysicalAttack } = require("../rules/combat");
+const { castAttackSpell, castAreaSpell, castContestSpell, castSupportSpell } = require("../rules/magic");
+const { DISENGAGE_MINOR_ADVANTAGES } = require("../data/config");
 const { createEvent, attachEvents } = require("./actionEvents");
 const { canActInTurn, getEffectiveMovement, getMovementBudget } = require("../rules/conditions");
 const {
@@ -22,6 +25,10 @@ const ACTION_TYPES = {
   STAND_UP: "STAND_UP",
   JUMP: "JUMP",
   GUARD: "GUARD",
+  ATTACK: "ATTACK",
+  CAST_SPELL: "CAST_SPELL",
+  DISENGAGE: "DISENGAGE",
+  PLANT_FEET: "PLANT_FEET",
   END_TURN: "END_TURN"
 };
 
@@ -81,6 +88,11 @@ function createTurnState(actor) {
     hasReaction: allowed,
     guardBonus: 0,
     hasGuarded: false,
+    plantedFeet: false,
+    isDisengaging: false,
+    hasMoved: false,
+    dodgesMax: actor.stats?.H || 0,
+    dodgesUsed: 0,
     movementMax,
     movementRemaining: movementMax
   };
@@ -99,8 +111,8 @@ function validateMoveAction(actor, turnState, action, combatants = []) {
   if (turnState.phase !== TURN_PHASES.ACTION_PHASE || !turnState.canAct) {
     return { ok: false, reason: "Personagem nao pode agir nesta fase." };
   }
-  if (turnState.hasGuarded) {
-    return { ok: false, reason: "Personagem em Guarda nao pode mover-se apos assumir Guarda." };
+  if (turnState.hasGuarded || turnState.plantedFeet) {
+    return { ok: false, reason: "Personagem em Guarda ou com Pes Plantados nao pode mover-se." };
   }
   if (getEffectiveMovement(actor, 1) === 0) {
     return { ok: false, reason: "Condicao impede andar (levante-se ou solte-se)." };
@@ -137,7 +149,7 @@ function validateMoveAction(actor, turnState, action, combatants = []) {
     actor.pos,
     action.to,
     enemies,
-    action.moveOptions || {}
+    { ...({ ...(action.moveOptions || {}), isDisengaging: Boolean(turnState.isDisengaging) }), isDisengaging: Boolean(turnState.isDisengaging) }
   );
 
   return { ok: true, stepCost, opportunityAttackers };
@@ -152,6 +164,7 @@ function executeMoveAction(actor, turnState, action, combatants = []) {
   actor.pos = { ...action.to };
   actor.facing = action.facing || resolveTopDownFacing(fromPos, actor.pos, actor.facing);
   turnState.movementRemaining -= check.stepCost;
+  turnState.hasMoved = true;
   syncTurnPhase(turnState);
 
   const oppIds = check.opportunityAttackers.map(e => e.id);
@@ -208,6 +221,12 @@ function executeJumpAction(actor, turnState, action, rng) {
   if (turnState.phase !== TURN_PHASES.ACTION_PHASE || !turnState.canAct) {
     return { ok: false, reason: "Personagem nao pode saltar agora.", turnState };
   }
+  if (turnState.hasGuarded || turnState.plantedFeet) {
+    return { ok: false, reason: "Personagem em Guarda ou com Pes Plantados nao pode saltar.", turnState };
+  }
+  if (turnState.hasGuarded || turnState.plantedFeet) {
+    return { ok: false, reason: "Personagem em Guarda ou com Pes Plantados nao pode saltar.", turnState };
+  }
 
   const res = attemptMundaneJump(actor, turnState.movementRemaining, {
     attr: action.attr || "H",
@@ -216,6 +235,7 @@ function executeJumpAction(actor, turnState, action, rng) {
   if (!res.ok) return { ok: false, reason: res.reason, turnState };
 
   turnState.movementRemaining = res.remainingMovement;
+  turnState.hasMoved = true;
   syncTurnPhase(turnState);
   return attachEvents({
     ok: true,
@@ -225,13 +245,16 @@ function executeJumpAction(actor, turnState, action, rng) {
   }, [createEvent("CharacterJumped", { actorId: actor.id, jump: res })]);
 }
 
-// Executa comando GUARD
-function executeGuardAction(turnState) {
-  if (turnState.phase !== TURN_PHASES.ACTION_PHASE || !turnState.hasMajorAction) {
-    return { ok: false, reason: "Acao Maior indisponivel para Guarda.", turnState };
+// Executa comando GUARD (Acao Menor, exige 0 casas andadas)
+function executeGuardAction(actor, turnState) {
+  if (turnState.phase !== TURN_PHASES.ACTION_PHASE || !turnState.hasMinorAction) {
+    return { ok: false, reason: "Acao Menor indisponivel para Guarda.", turnState };
+  }
+  if (turnState.hasMoved) {
+    return { ok: false, reason: "Guarda exige 0 casas andadas no turno.", turnState };
   }
 
-  turnState.hasMajorAction = false;
+  turnState.hasMinorAction = false;
   turnState.guardBonus = GUARD_DEFENSE_BONUS;
   turnState.hasGuarded = true;
   syncTurnPhase(turnState);
@@ -240,7 +263,120 @@ function executeGuardAction(turnState) {
     type: ACTION_TYPES.GUARD,
     guardBonus: GUARD_DEFENSE_BONUS,
     turnState
-  }, [createEvent("CharacterGuarded", { guardBonus: GUARD_DEFENSE_BONUS })]);
+  }, [createEvent("CharacterGuarded", { actorId: actor ? actor.id : null, guardBonus: GUARD_DEFENSE_BONUS })]);
+}
+
+// Executa comando PLANT_FEET (Plantar os Pes: Acao Menor, 0 casas andadas)
+function executePlantFeetAction(actor, turnState) {
+  if (turnState.phase !== TURN_PHASES.ACTION_PHASE || !turnState.hasMinorAction) {
+    return { ok: false, reason: "Acao Menor indisponivel para Plantar os Pes.", turnState };
+  }
+  if (turnState.hasMoved) {
+    return { ok: false, reason: "Plantar os Pes exige 0 casas andadas no turno.", turnState };
+  }
+
+  turnState.hasMinorAction = false;
+  turnState.plantedFeet = true;
+  syncTurnPhase(turnState);
+  return attachEvents({
+    ok: true,
+    type: ACTION_TYPES.PLANT_FEET,
+    turnState
+  }, [createEvent("CharacterPlantedFeet", { actorId: actor ? actor.id : null })]);
+}
+
+// Executa comando DISENGAGE (Acao Maior, ou Menor com vantagem especifica)
+function executeDisengageAction(actor, turnState) {
+  if (turnState.phase !== TURN_PHASES.ACTION_PHASE || !turnState.canAct) {
+    return { ok: false, reason: "Personagem nao pode Desengajar agora.", turnState };
+  }
+  const hasMinorAdv = Array.isArray(actor.advantages) && actor.advantages.some(a => DISENGAGE_MINOR_ADVANTAGES.includes(a));
+  if (hasMinorAdv && turnState.hasMinorAction) {
+    turnState.hasMinorAction = false;
+  } else if (turnState.hasMajorAction) {
+    turnState.hasMajorAction = false;
+  } else {
+    return { ok: false, reason: "Acao indisponivel para Desengajar.", turnState };
+  }
+
+  turnState.isDisengaging = true;
+  syncTurnPhase(turnState);
+  return attachEvents({
+    ok: true,
+    type: ACTION_TYPES.DISENGAGE,
+    turnState
+  }, [createEvent("CharacterDisengaged", { actorId: actor ? actor.id : null })]);
+}
+
+// Executa comando ATTACK (Acao Maior) com controle de Reacao e limite de Esquivas
+function executeAttackAction(actor, turnState, action, rng) {
+  if (turnState.phase !== TURN_PHASES.ACTION_PHASE || !turnState.hasMajorAction) {
+    return { ok: false, reason: "Acao Maior indisponivel para Atacar.", turnState };
+  }
+  if (!action.target) {
+    return { ok: false, reason: "Alvo ausente para ataque.", turnState };
+  }
+
+  let reaction = action.reaction || "defend";
+  const defState = action.defenderTurnState || null;
+  if (reaction === "dodge" && defState) {
+    if (!defState.hasReaction || defState.dodgesUsed >= defState.dodgesMax) {
+      reaction = "defend";
+    } else {
+      defState.dodgesUsed += 1;
+      defState.hasReaction = false;
+    }
+  }
+
+  turnState.hasMajorAction = false;
+  const result = executePhysicalAttack(actor, action.target, {
+    attackType: action.attackType || "melee",
+    reaction,
+    isGuarding: Boolean(action.isGuarding || (defState && defState.hasGuarded)),
+    coverBonus: action.coverBonus || 0,
+    element: action.element || "physical",
+    flatReduction: action.flatReduction || 0,
+    rng
+  });
+  syncTurnPhase(turnState);
+  return attachEvents({
+    ok: true,
+    type: ACTION_TYPES.ATTACK,
+    reactionUsed: reaction,
+    result,
+    turnState
+  }, result.events || []);
+}
+
+// Executa comando CAST_SPELL (Acao Maior)
+function executeCastSpellAction(actor, turnState, action, rng) {
+  if (turnState.phase !== TURN_PHASES.ACTION_PHASE || !turnState.hasMajorAction) {
+    return { ok: false, reason: "Acao Maior indisponivel para Conjurar.", turnState };
+  }
+  if (!action.spell) {
+    return { ok: false, reason: "Magia ausente para conjuracao.", turnState };
+  }
+
+  const mode = action.mode || action.spell.mode || "attack";
+  const opts = { discounts: action.discounts || 0, coverBonus: action.coverBonus || 0, rng };
+  let result;
+  if (mode === "support") result = castSupportSpell(actor, action.target || actor, action.spell, opts);
+  else if (mode === "area") result = castAreaSpell(actor, action.target, action.spell, opts);
+  else if (mode === "contest") result = castContestSpell(actor, action.target, action.spell, opts);
+  else result = castAttackSpell(actor, action.target, action.spell, opts);
+
+  if (!result.ok) {
+    return { ok: false, reason: result.reason, result, turnState };
+  }
+
+  turnState.hasMajorAction = false;
+  syncTurnPhase(turnState);
+  return attachEvents({
+    ok: true,
+    type: ACTION_TYPES.CAST_SPELL,
+    result,
+    turnState
+  }, [createEvent("SpellCast", { actorId: actor.id, spell: action.spell.name, targetId: action.target?.id || actor.id })]);
 }
 
 // Despacha acoes como objetos ({ type, actorId, ... })
@@ -260,7 +396,15 @@ function dispatchAction(action, { actor, turnState, combatants = [], rng } = {})
     case ACTION_TYPES.JUMP:
       return executeJumpAction(actor, turnState, action, rng);
     case ACTION_TYPES.GUARD:
-      return executeGuardAction(turnState);
+      return executeGuardAction(actor, turnState);
+    case ACTION_TYPES.PLANT_FEET:
+      return executePlantFeetAction(actor, turnState);
+    case ACTION_TYPES.DISENGAGE:
+      return executeDisengageAction(actor, turnState);
+    case ACTION_TYPES.ATTACK:
+      return executeAttackAction(actor, turnState, action, rng);
+    case ACTION_TYPES.CAST_SPELL:
+      return executeCastSpellAction(actor, turnState, action, rng);
     case ACTION_TYPES.END_TURN:
       turnState.phase = TURN_PHASES.TURN_END;
       return attachEvents({
