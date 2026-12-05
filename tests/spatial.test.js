@@ -87,7 +87,7 @@ test("Submerso e terreno sao normalizados corretamente por tile", () => {
 
 test("dispatchAction aplica Cover do quadrado ocupado e respeita teto/alcance de voo", () => {
   const { createCharacter } = require("../src/rules/character");
-  const { createTurnState, ACTION_TYPES, dispatchAction } = require("../src/engine/turnEngine");
+  const { createTurnState, dispatchAction } = require("../src/engine/turnEngine");
 
   const map = {
     cells: {
@@ -107,7 +107,7 @@ test("dispatchAction aplica Cover do quadrado ocupado e respeita teto/alcance de
   defState.map = map;
 
   const atkRes = dispatchAction(attacker, turnState, {
-    type: ACTION_TYPES.ATTACK,
+    type: "ATTACK",
     target: defender,
     attackType: "ranged",
     reaction: "dodge",
@@ -121,9 +121,8 @@ test("dispatchAction aplica Cover do quadrado ocupado e respeita teto/alcance de
   flyer.pos = { x: 0, y: 0 };
   const flyTurn = createTurnState(flyer);
   flyTurn.map = map;
-  flyTurn.movementRemaining = Math.max(flyTurn.movementRemaining, 2);
   const moveRes = dispatchAction(flyer, flyTurn, {
-    type: ACTION_TYPES.MOVE,
+    type: "MOVE",
     to: { x: 1, y: 1 },
     altitude: 15,
     takingOff: true
@@ -139,7 +138,7 @@ test("dispatchAction aplica Cover do quadrado ocupado e respeita teto/alcance de
   highTarget.altitude = 5;
   flyer.altitude = 0;
   const meleeBlocked = dispatchAction(flyer, flyTurn, {
-    type: ACTION_TYPES.ATTACK,
+    type: "ATTACK",
     target: highTarget,
     attackType: "melee"
   }, () => 4);
