@@ -88,3 +88,57 @@
 - **Constantes centralizadas:** `config.js` concentra valores de regras (`GUARD_FD_BONUS`, `CONCENTRATION_MIN_TARGET`, `SMALL_AGILE_RACES`, etc.).
 - **Lógica pura separada de logs:** Funções retornam objetos com `{ ..., logs }` e aceitam `rng` injetável para compatibilidade tanto com terminal quanto com HTML/JS.
 - **Testes automatizados:** `npm test` (`node --test tests/*.test.js`) valida as regras pétreas de forma determinística.
+
+---
+
+## BLOCO 3 — Vantagens, Desvantagens e Recursos (FECHADO)
+
+### Pergunta 1 — Preço Biológico do Poder Oculto vs. Concentração
+- **Pergunta:** O dano auto-infligido do `Poder Oculto` (3+ PV/turno) dispara Teste de Concentração?
+- **Decisão (1A):** **Isento.** O dano do próprio `Poder Oculto` não dispara Teste de Concentração (apenas dano de inimigos ou ambiente).
+
+### Pergunta 2 — Ataque Especial: Ataque Duplo (1 PP, +1 PM)
+- **Pergunta:** Como funciona o impacto adicional do `Ataque Duplo`?
+- **Decisão (2B):** Rola um **2º ataque completo (`FA vs FD`)** contra o mesmo alvo.
+
+### Pergunta 3 — Ataque Múltiplo
+- **Pergunta:** Qual o teto de ataques extras do `Ataque Múltiplo`?
+- **Decisão (Removido):** **`Ataque Múltiplo` foi removido do sistema** — foi absorvido e substituído pelo `Ataque Duplo`.
+
+### Pergunta 4 — Regeneração (3 PP) vs. Resultado 6 no Teste de Morte
+- **Pergunta:** O `+1 PV` no início do turno salva do estado crítico (`6` no Teste de Morte)?
+- **Decisão (4A):** **Sim.** O `+1 PV` no início do turno cancela o estado crítico e retorna o personagem com 1 PV (exceto em dano massivo `≥ 10× R`).
+
+### Pergunta 5 — Gatilho Numérico da Fúria (-1 PP, Teste R + 1d6 ≥ 5)
+- **Pergunta:** Qual é o gatilho objetivo de dano para testar `Fúria`?
+- **Decisão (Personalizada):** Dispara o teste de `Fúria` quando:
+  1. Sofrer **dano massivo ≥ 50% dos PV máximos** em um único golpe inimigo no turno; **OU**
+  2. Iniciar o próprio turno no estado de **terço de vida** (`PV atuais ≤ Math.floor(PV Máximos / 3)`).
+
+### Pergunta 6 — Descanso Curto (2h) com R = 0
+- **Pergunta:** Personagem com `R = 0` (1 PV / 1 PM máx.) recupera quanto no Descanso Curto?
+- **Decisão (6A):** Recupera **mínimo `1 PV` e `1 PM`** (mantendo a trava de que personagens com `0 PV` não recuperam PM até voltarem a pelo menos `1 PV`).
+
+---
+
+## BLOCO 4 — Monstros, Chefes e Progressão (FECHADO)
+
+### Pergunta 1 — Inimigos ao Chegar a 0 PV (Regra de Morte)
+- **Pergunta:** Inimigos rolam Teste de Morte a 0 PV?
+- **Decisão (1B):** Apenas **Lacaios** caem direto a 0 PV. **Chefes** também rolam o Teste de Morte do Bloco 2 (`1` = 1 PV + `disoriented`; `2–5` = inconsciente; `6` = morre na próxima rodada se não curado).
+
+### Pergunta 2 — Bônus +2 Anti-Stun-Lock de Chefes
+- **Pergunta:** Contra quais efeitos vale o `+2` passivo de Chefes?
+- **Decisão (2B):** Vale apenas contra **condições de perda de turno/ação** (`Paralisado`, `Atordoado`, `Dominado`, `Inconsciente`). Não se aplica a `Empurrar / Derrubar` nem `Lento`.
+
+### Pergunta 3 — Multiplicador Padrão de PV de Chefes (`isBoss: true`)
+- **Pergunta:** Qual o multiplicador automático de PV para Chefes no motor?
+- **Decisão (3A):** **`+50%`** (`Math.ceil(baseHp * 1.5)`), podendo ser sobrescrito manualmente na ficha.
+
+### Pergunta 4 — Bônus de Itens Mágicos (+1/+2, máx. 3 slots ativos)
+- **Pergunta:** O bônus de itens mágicos respeita o teto de atributos ou soma por fora?
+- **Decisão (4A):** Soma como **bônus direto em `FA`/`FD`/efeito** (fora do teto de atributos do patamar), nunca passando de **`+2` por slot** (1 Arma, 1 Armadura, 1 Acessório/Foco).
+
+### Pergunta 5 — Progressão (PE): Teto de Atributos 6+ e Remoção de Desvantagens
+- **Pergunta:** Existe teto para atributos 6+ e custo em PE para remover Desvantagens?
+- **Decisão (5B):** Teto máximo de **7** na escala Ningen (`20 PE` por ponto para subir para 6 ou 7). Desvantagens **não** podem ser removidas com `PE` (apenas por narrativa).
