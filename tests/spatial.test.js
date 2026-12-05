@@ -101,8 +101,10 @@ test("dispatchAction aplica Cover do quadrado ocupado e respeita teto/alcance de
   const defender = createCharacter({ id: "def", name: "Alvo", F: 2, H: 2, R: 2, A: 2, dodgeBonus: 0, team: "B" });
   defender.pos = { x: 2, y: 2 };
 
-  const turnState = createTurnState([attacker, defender], 1, { map });
-  const defState = createTurnState([defender], 1, { map });
+  const turnState = createTurnState(attacker);
+  turnState.map = map;
+  const defState = createTurnState(defender);
+  defState.map = map;
 
   const atkRes = dispatchAction(attacker, turnState, {
     type: ACTION_TYPES.ATTACK,
@@ -117,7 +119,8 @@ test("dispatchAction aplica Cover do quadrado ocupado e respeita teto/alcance de
 
   const flyer = createCharacter({ id: "fly", name: "Aereo", F: 3, H: 4, R: 2, A: 2, team: "A" });
   flyer.pos = { x: 0, y: 0 };
-  const flyTurn = createTurnState([flyer], 1, { map });
+  const flyTurn = createTurnState(flyer);
+  flyTurn.map = map;
   const moveRes = dispatchAction(flyer, flyTurn, {
     type: ACTION_TYPES.MOVE,
     to: { x: 1, y: 1 },
