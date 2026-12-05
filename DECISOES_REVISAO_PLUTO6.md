@@ -76,3 +76,8 @@
 ### Pergunta 6 — Cobertura e Arredondamento na Concentração
 - **Pergunta:** Onde vale Cobertura e como arredondar metade do dano na Concentração?
 - **Decisão (6A):** Cobertura (`½: +1/+1`, `¾: +2/+2`) vale para **ataques à distância** (e melee apenas se houver barreira física entre os combatentes). Metade do dano na Concentração (`R + 1d6 >= max(5, floor(dano / 2))`) arredonda **para baixo**.
+
+---
+
+## REGRA DE FLUXO E VERSIONAMENTO
+- **Registro Obrigatório:** Toda alteração ou ajuste de regra (mesmo pequeno) deve ser gravada imediatamente em `DECISOES_REVISAO_PLUTO6.md` e sincronizada no repositório `PLUTO6_Motor_Zero`.
