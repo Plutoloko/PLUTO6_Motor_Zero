@@ -106,26 +106,41 @@ test("dispatchAction aplica Cover do quadrado ocupado e respeita teto/alcance de
   const defState = createTurnState(defender);
   defState.map = map;
 
-  const atkRes = dispatchAction(attacker, turnState, {
+  const atkRes = dispatchAction({
     type: "ATTACK",
     target: defender,
     attackType: "ranged",
     reaction: "dodge",
-    defenderTurnState: defState
-  }, () => 4);
+    defenderTurnState: defState,
+    map
+  }, {
+    actor: attacker,
+    turnState,
+    combatants: [attacker, defender],
+    rng: () => 4
+  });
 
   assert.equal(atkRes.ok, true);
   assert.equal(atkRes.attackResult.dodge.coverBonus, 2);
 
   const flyer = createCharacter({ id: "fly", name: "Aereo", F: 3, H: 4, R: 2, A: 2, team: "A" });
   flyer.pos = { x: 0, y: 0 };
+  const highTarget = createCharacter({ id: "high", name: "Alto", F: 2, H: 2, R: 2, A: 2, team: "B" });
+  highTarget.pos = { x: 1, y: 1 };
+  highTarget.altitude = 5;
+
   const flyTurn = createTurnState(flyer);
   flyTurn.map = map;
-  const moveRes = dispatchAction(flyer, flyTurn, {
+  const moveRes = dispatchAction({
     type: "MOVE",
     to: { x: 1, y: 1 },
     altitude: 15,
-    takingOff: true
+    takingOff: true,
+    map
+  }, {
+    actor: flyer,
+    turnState: flyTurn,
+    combatants: [flyer, highTarget]
   });
 
   assert.equal(moveRes.ok, true);
@@ -133,15 +148,18 @@ test("dispatchAction aplica Cover do quadrado ocupado e respeita teto/alcance de
   assert.equal(moveRes.events[0].payload.submerged, true);
   assert.equal(moveRes.events[0].payload.cost, 2);
 
-  const highTarget = createCharacter({ id: "high", name: "Alto", F: 2, H: 2, R: 2, A: 2, team: "B" });
-  highTarget.pos = { x: 1, y: 1 };
-  highTarget.altitude = 5;
   flyer.altitude = 0;
-  const meleeBlocked = dispatchAction(flyer, flyTurn, {
+  const meleeBlocked = dispatchAction({
     type: "ATTACK",
     target: highTarget,
-    attackType: "melee"
-  }, () => 4);
+    attackType: "melee",
+    map
+  }, {
+    actor: flyer,
+    turnState: flyTurn,
+    combatants: [flyer, highTarget],
+    rng: () => 4
+  });
 
   assert.equal(meleeBlocked.ok, false);
 });
