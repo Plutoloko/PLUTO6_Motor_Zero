@@ -31,14 +31,14 @@ function isAdjacent(posA, posB) {
   return getDistance(posA, posB) === ADJACENT_DISTANCE;
 }
 
-// Calcula custo de 1 passo considerando Terreno Dificil (+1 casa extra)
+// Custo de 1 passo considerando Terreno Dificil (+1 casa extra)
 function getStepCost(isDifficultTerrain = false) {
   return isDifficultTerrain
     ? NORMAL_STEP_COST + DIFFICULT_TERRAIN_EXTRA_COST
     : NORMAL_STEP_COST;
 }
 
-// Verifica se dois combatentes estao em lados opostos do alvo (inclui diagonais opostas)
+// Verifica se dois combatentes estao em lados opostos ao alvo (inclui diagonais opostas)
 function areOppositeAroundTarget(posA, posB, targetPos) {
   const dxA = posA.x - targetPos.x;
   const dyA = posA.y - targetPos.y;
@@ -47,14 +47,16 @@ function areOppositeAroundTarget(posA, posB, targetPos) {
   return dxA === -dxB && dyA === -dyB;
 }
 
-// Flanqueamento (+1 FA e +1 Disputas): apenas corpo a corpo com aliado ativo no lado oposto
+// Flanqueamento (+1 FA e +1 Disputas): corpo a corpo com aliado ativo no lado oposto
 function checkFlanking(attacker, target, allies, { isMelee = true } = {}) {
-  if (!isMelee || !isAdjacent(attacker.pos, target.pos)) {
+  if (!isMelee || !attacker.pos || !target.pos || !isAdjacent(attacker.pos, target.pos)) {
     return { isFlanking: false, bonus: 0 };
   }
 
   const hasOppositeAlly = allies.some(ally => {
-    if (ally === attacker || ally.hp <= 0 || !canActInTurn(ally)) return false;
+    if (!ally || !ally.pos || ally === attacker || ally.hp <= 0 || !canActInTurn(ally)) {
+      return false;
+    }
     return isAdjacent(ally.pos, target.pos) &&
       areOppositeAroundTarget(attacker.pos, ally.pos, target.pos);
   });
@@ -68,29 +70,39 @@ function getOpportunityAttackers(mover, fromPos, toPos, enemies, options = {}) {
   if (isDisengaging || isTeleport || isFlying || isForced) return [];
 
   return enemies.filter(enemy => {
-    if (enemy.hp <= 0 || !canUseReactions(enemy)) return false;
+    if (!enemy || !enemy.pos || enemy.hp <= 0 || !canUseReactions(enemy)) return false;
     const wasAdjacent = getDistance(fromPos, enemy.pos) <= ADJACENT_DISTANCE;
     const staysAdjacent = getDistance(toPos, enemy.pos) <= ADJACENT_DISTANCE;
     return wasAdjacent && !staysAdjacent;
   });
 }
 
-// Levantar-se de Caido: custa metade do Movimento Maximo arredondado para cima (min. 1)
-function standUpFromProne(character, maxMovement, remainingMovement) {
+// Valida se personagem consegue levantar de Caido
+function canStandUp(character, maxMovement, remainingMovement) {
   if (!hasCondition(character, "prone")) {
     return { ok: false, reason: `${character.name} nao esta Caido.` };
   }
-
   const cost = Math.max(MIN_STAND_UP_COST, Math.ceil(maxMovement / 2));
   if (remainingMovement < cost) {
-    return { ok: false, cost, reason: `Movimento insuficiente para levantar (precisa de ${cost}c).` };
+    return { ok: false, cost, reason: `Movimento insuficiente (precisa de ${cost}c).` };
   }
-
-  removeCondition(character, "prone");
-  return { ok: true, cost, remainingMovement: remainingMovement - cost };
+  return { ok: true, cost };
 }
 
-// Salto Mundano (2c, F ou H + 1d6 >= 5): falha anda 1c, gasta 2c e termina Caido
+// Executa Levantar-se de Caido gastando ceil(MovMax / 2) de movimento
+function standUpFromProne(character, maxMovement, remainingMovement) {
+  const check = canStandUp(character, maxMovement, remainingMovement);
+  if (!check.ok) return { ...check, remainingMovement };
+
+  removeCondition(character, "prone");
+  return {
+    ok: true,
+    cost: check.cost,
+    remainingMovement: remainingMovement - check.cost
+  };
+}
+
+// Salto Mundano (2c, F ou H + 1d6 >= 5): falha percorre 1c, gasta 2c e fica Caido
 function attemptMundaneJump(character, remainingMovement, { attr = "H", rng } = {}) {
   const effectiveMove = getEffectiveMovement(character, remainingMovement);
   if (effectiveMove < JUMP_MOVEMENT_COST) {
@@ -125,6 +137,7 @@ module.exports = {
   getStepCost,
   checkFlanking,
   getOpportunityAttackers,
+  canStandUp,
   standUpFromProne,
   attemptMundaneJump
 };

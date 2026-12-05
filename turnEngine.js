@@ -1,0 +1,223 @@
+// turnEngine.js — Iniciativa, maquina de estados do turno e acoes como objetos (PLUTO 6 v3.1.1)
+
+const { rollD6 } = require("./dice");
+const { canActInTurn, getEffectiveMovement } = require("./conditions");
+const {
+  getStepCost,
+  getOpportunityAttackers,
+  standUpFromProne,
+  attemptMundaneJump
+} = require("./grid");
+
+const TURN_PHASES = {
+  TURN_START: "TURN_START",
+  ACTION_PHASE: "ACTION_PHASE",
+  TURN_END: "TURN_END"
+};
+
+const ACTION_TYPES = {
+  MOVE: "MOVE",
+  STAND_UP: "STAND_UP",
+  JUMP: "JUMP",
+  GUARD: "GUARD",
+  END_TURN: "END_TURN"
+};
+
+const BASE_MOVEMENT = 3;
+const GUARD_DEFENSE_BONUS = 2;
+
+// Resolve direcao octagonal (8 direcoes) em Top-Down 2D: n, ne, e, se, s, sw, w, nw
+function resolveTopDownFacing(fromPos, toPos, currentFacing = "s") {
+  const stepX = Math.sign(toPos.x - fromPos.x);
+  const stepY = Math.sign(toPos.y - fromPos.y);
+  if (stepX === 0 && stepY === 0) return currentFacing;
+
+  if (stepY < 0 && stepX === 0) return "n";
+  if (stepY < 0 && stepX > 0) return "ne";
+  if (stepY === 0 && stepX > 0) return "e";
+  if (stepY > 0 && stepX > 0) return "se";
+  if (stepY > 0 && stepX === 0) return "s";
+  if (stepY > 0 && stepX < 0) return "sw";
+  if (stepY === 0 && stepX < 0) return "w";
+  return "nw";
+}
+
+// Calcula movimento total do personagem no turno (base + H, ajustado por condicoes)
+function getTurnMovement(character) {
+  const rawMove = BASE_MOVEMENT + (character.stats?.H || 0);
+  return getEffectiveMovement(character, rawMove);
+}
+
+// Ordena combatentes por iniciativa (H + 1d6, desempate por H e id)
+function rollInitiative(combatants, rng) {
+  const entries = combatants.map(char => {
+    const roll = rollD6(rng);
+    const total = (char.stats?.H || 0) + roll.total;
+    return { actorId: char.id, name: char.name, total, h: char.stats?.H || 0, roll: roll.total };
+  });
+
+  entries.sort((a, b) => {
+    if (b.total !== a.total) return b.total - a.total;
+    if (b.h !== a.h) return b.h - a.h;
+    return String(a.actorId).localeCompare(String(b.actorId));
+  });
+
+  return entries;
+}
+
+// Cria estado inicial do turno de um combatente
+function createTurnState(actor) {
+  const allowed = actor.hp > 0 && canActInTurn(actor);
+  const movementRemaining = allowed ? getTurnMovement(actor) : 0;
+
+  return {
+    actorId: actor.id,
+    phase: allowed ? TURN_PHASES.ACTION_PHASE : TURN_PHASES.TURN_END,
+    canAct: allowed,
+    hasMajorAction: allowed,
+    hasMinorAction: allowed,
+    hasReaction: allowed,
+    guardBonus: 0,
+    movementMax: movementRemaining,
+    movementRemaining
+  };
+}
+
+// Avanca fase quando nao ha mais recursos principais
+function syncTurnPhase(turnState) {
+  if (turnState.phase === TURN_PHASES.TURN_END) return;
+  if (!turnState.hasMajorAction && !turnState.hasMinorAction && turnState.movementRemaining <= 0) {
+    turnState.phase = TURN_PHASES.TURN_END;
+  }
+}
+
+// Valida comando de movimento no tabuleiro octagonal Top-Down 2D
+function validateMoveAction(actor, turnState, action, combatants = []) {
+  if (turnState.phase !== TURN_PHASES.ACTION_PHASE || !turnState.canAct) {
+    return { ok: false, reason: "Personagem nao pode agir nesta fase." };
+  }
+  if (!actor.pos || !action.to) {
+    return { ok: false, reason: "Posicao de origem ou destino ausente." };
+  }
+
+  const stepCost = getStepCost(Boolean(action.difficultTerrain));
+  if (turnState.movementRemaining < stepCost) {
+    return { ok: false, reason: `Movimento insuficiente (custo ${stepCost}c).` };
+  }
+
+  const enemies = combatants.filter(c => c.id !== actor.id);
+  const opportunityAttackers = getOpportunityAttackers(
+    actor,
+    actor.pos,
+    action.to,
+    enemies,
+    action.moveOptions || {}
+  );
+
+  return { ok: true, stepCost, opportunityAttackers };
+}
+
+// Executa comando MOVE atualizando posicao e direcao octagonal no tabuleiro
+function executeMoveAction(actor, turnState, action, combatants = []) {
+  const check = validateMoveAction(actor, turnState, action, combatants);
+  if (!check.ok) return { ok: false, reason: check.reason, turnState };
+
+  const fromPos = { ...actor.pos };
+  actor.pos = { ...action.to };
+  actor.facing = action.facing || resolveTopDownFacing(fromPos, actor.pos, actor.facing);
+  turnState.movementRemaining -= check.stepCost;
+  syncTurnPhase(turnState);
+
+  return {
+    ok: true,
+    type: ACTION_TYPES.MOVE,
+    fromPos,
+    toPos: { ...actor.pos },
+    facing: actor.facing,
+    spentMovement: check.stepCost,
+    opportunityAttackers: check.opportunityAttackers.map(e => e.id),
+    turnState
+  };
+}
+
+// Executa comando STAND_UP
+function executeStandUpAction(actor, turnState) {
+  if (turnState.phase !== TURN_PHASES.ACTION_PHASE || !turnState.canAct) {
+    return { ok: false, reason: "Personagem nao pode levantar agora.", turnState };
+  }
+
+  const res = standUpFromProne(actor, turnState.movementMax, turnState.movementRemaining);
+  if (!res.ok) return { ok: false, reason: res.reason, turnState };
+
+  turnState.movementRemaining = res.remainingMovement;
+  syncTurnPhase(turnState);
+  return { ok: true, type: ACTION_TYPES.STAND_UP, cost: res.cost, turnState };
+}
+
+// Executa comando JUMP
+function executeJumpAction(actor, turnState, action, rng) {
+  if (turnState.phase !== TURN_PHASES.ACTION_PHASE || !turnState.canAct) {
+    return { ok: false, reason: "Personagem nao pode saltar agora.", turnState };
+  }
+
+  const res = attemptMundaneJump(actor, turnState.movementRemaining, {
+    attr: action.attr || "H",
+    rng
+  });
+  if (!res.ok) return { ok: false, reason: res.reason, turnState };
+
+  turnState.movementRemaining = res.remainingMovement;
+  syncTurnPhase(turnState);
+  return { ok: true, type: ACTION_TYPES.JUMP, jump: res, turnState };
+}
+
+// Executa comando GUARD
+function executeGuardAction(turnState) {
+  if (turnState.phase !== TURN_PHASES.ACTION_PHASE || !turnState.hasMajorAction) {
+    return { ok: false, reason: "Acao Maior indisponivel para Guarda.", turnState };
+  }
+
+  turnState.hasMajorAction = false;
+  turnState.guardBonus = GUARD_DEFENSE_BONUS;
+  syncTurnPhase(turnState);
+  return { ok: true, type: ACTION_TYPES.GUARD, guardBonus: GUARD_DEFENSE_BONUS, turnState };
+}
+
+// Despacha acoes como objetos ({ type, actorId, ... })
+function dispatchAction(action, { actor, turnState, combatants = [], rng } = {}) {
+  if (!action || !action.type) {
+    return { ok: false, reason: "Acao invalida: tipo ausente.", turnState };
+  }
+  if (actor && action.actorId && action.actorId !== actor.id) {
+    return { ok: false, reason: "Acao nao pertence ao ator do turno atual.", turnState };
+  }
+
+  switch (action.type) {
+    case ACTION_TYPES.MOVE:
+      return executeMoveAction(actor, turnState, action, combatants);
+    case ACTION_TYPES.STAND_UP:
+      return executeStandUpAction(actor, turnState);
+    case ACTION_TYPES.JUMP:
+      return executeJumpAction(actor, turnState, action, rng);
+    case ACTION_TYPES.GUARD:
+      return executeGuardAction(turnState);
+    case ACTION_TYPES.END_TURN:
+      turnState.phase = TURN_PHASES.TURN_END;
+      return { ok: true, type: ACTION_TYPES.END_TURN, turnState };
+    default:
+      return { ok: false, reason: `Tipo de acao desconhecido: ${action.type}`, turnState };
+  }
+}
+
+module.exports = {
+  TURN_PHASES,
+  ACTION_TYPES,
+  BASE_MOVEMENT,
+  GUARD_DEFENSE_BONUS,
+  resolveTopDownFacing,
+  getTurnMovement,
+  rollInitiative,
+  createTurnState,
+  validateMoveAction,
+  dispatchAction
+};
