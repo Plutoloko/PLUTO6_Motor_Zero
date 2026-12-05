@@ -9,6 +9,7 @@ const { canActInTurn, getEffectiveMovement, getMovementBudget } = require("../ru
 const {
   getDistance,
   getStepCost,
+  checkFlanking,
   getOpportunityAttackers,
   standUpFromProne,
   attemptMundaneJump
@@ -309,7 +310,7 @@ function executeDisengageAction(actor, turnState) {
 }
 
 // Executa comando ATTACK (Acao Maior) com controle de Reacao e limite de Esquivas
-function executeAttackAction(actor, turnState, action, rng) {
+function executeAttackAction(actor, turnState, action, rng, combatants = []) {
   if (turnState.phase !== TURN_PHASES.ACTION_PHASE || !turnState.hasMajorAction) {
     return { ok: false, reason: "Acao Maior indisponivel para Atacar.", turnState };
   }
@@ -328,8 +329,13 @@ function executeAttackAction(actor, turnState, action, rng) {
     }
   }
 
+  const attackType = action.attackType || "melee";
+  const allies = combatants.filter(c => c && c.id !== actor.id && c.id !== action.target.id && (!actor.team || !c.team || c.team === actor.team));
+  const flank = checkFlanking(actor, action.target, allies, { isMelee: attackType === "melee" });
+
   turnState.hasMajorAction = false;
   const result = executePhysicalAttack(actor, action.target, {
+    flankBonus: flank.bonus,
     attackType: action.attackType || "melee",
     reaction,
     isGuarding: Boolean(action.isGuarding || (defState && defState.hasGuarded)),
@@ -402,7 +408,7 @@ function dispatchAction(action, { actor, turnState, combatants = [], rng } = {})
     case ACTION_TYPES.DISENGAGE:
       return executeDisengageAction(actor, turnState);
     case ACTION_TYPES.ATTACK:
-      return executeAttackAction(actor, turnState, action, rng);
+      return executeAttackAction(actor, turnState, action, rng, combatants);
     case ACTION_TYPES.CAST_SPELL:
       return executeCastSpellAction(actor, turnState, action, rng);
     case ACTION_TYPES.END_TURN:

@@ -2,7 +2,7 @@
 
 const { rollD6, rollWildD6, formatRoll } = require("./dice");
 const { spendMp } = require("./resources");
-const { hasCondition, canCastSpells, canActInTurn, handleDamageOrPushConditions, addCondition } = require("./conditions");
+const { hasCondition, canCastSpells, canActInTurn, handleDamageOrPushConditions, getConditionModifiers, addCondition } = require("./conditions");
 const { rollDefense, calculateFinalDamage, resolveDeathTest, checkConcentration } = require("./combat");
 const { getBossControlBonus } = require("./progression");
 
@@ -96,9 +96,18 @@ function castAttackSpell(caster, target, spell, { discounts = 0, coverBonus = 0,
   const diceCount = spell.diceCount !== undefined ? spell.diceCount : DEFAULT_SPELL_DICE;
   const roll = diceCount > 0 ? rollWildD6(diceCount, rng) : { total: 0, rolls: [] };
 
-  const fa = caster.stats.H + roll.total + (spell.faBonus || 0);
-  const def = rollDefense(target, false, coverBonus, rng);
-  const baseDamage = Math.max(0, fa - def.fd);
+  const casterMods = getConditionModifiers(caster);
+  const targetMods = getConditionModifiers(target);
+  const armorBonus = target.magicItems?.armor?.bonus || 0;
+  const fa = Math.max(0, caster.stats.H + roll.total + (spell.faBonus || 0) + casterMods.rangedHMod + casterMods.allTestsMod);
+  let effectiveFd;
+  if (targetMods.isHelpless) {
+    effectiveFd = target.stats.A + armorBonus;
+  } else {
+    const def = rollDefense(target, false, coverBonus, rng);
+    effectiveFd = Math.max(0, def.fd + targetMods.fdMod + targetMods.allTestsMod + armorBonus);
+  }
+  const baseDamage = Math.max(0, fa - effectiveFd);
   const { finalDamage, multLabel } = calculateFinalDamage(baseDamage, target, spell.element || "physical");
 
   target.hp = Math.max(0, target.hp - finalDamage);
@@ -109,7 +118,7 @@ function castAttackSpell(caster, target, spell, { discounts = 0, coverBonus = 0,
       if (!conc.kept) target.activeConcentration = null;
     }
   }
-  logs.push(`-> FA ${fa} vs FD ${def.fd} | Matriz: ${multLabel} | Dano: ${finalDamage}`);
+  logs.push(`-> FA ${fa} vs FD ${effectiveFd} | Matriz: ${multLabel} | Dano: ${finalDamage}`);
 
   let deathTest = null;
   if (finalDamage > 0 && target.hp === 0) {
@@ -130,8 +139,10 @@ function castAreaSpell(caster, target, spell, { discounts = 0, rng } = {}) {
   const saveRoll = rollD6(rng);
 
   const resistAttr = spell.resistAttr || "H";
-  const spellPower = caster.stats.H + spellRoll.total + (spell.faBonus || 0);
-  const saveTotal = target.stats[resistAttr] + saveRoll.total;
+  const areaCasterMods = getConditionModifiers(caster);
+  const areaTargetMods = getConditionModifiers(target);
+  const spellPower = Math.max(0, caster.stats.H + spellRoll.total + (spell.faBonus || 0) + areaCasterMods.allTestsMod);
+  const saveTotal = Math.max(0, target.stats[resistAttr] + saveRoll.total + areaTargetMods.allTestsMod);
   const saved = saveTotal >= spellPower;
 
   const rawDamage = saved ? Math.floor(spellPower * HALF_DAMAGE_MULTIPLIER) : spellPower;
@@ -166,8 +177,10 @@ function castContestSpell(caster, target, spell, { discounts = 0, rng } = {}) {
   const resistAttr = spell.resistAttr || "R";
   const bossBonus = getBossControlBonus(target, spell.appliesCondition);
 
-  const casterTotal = caster.stats.H + casterRoll.total;
-  const targetTotal = target.stats[resistAttr] + targetRoll.total + bossBonus;
+  const contestCasterMods = getConditionModifiers(caster);
+  const contestTargetMods = getConditionModifiers(target);
+  const casterTotal = Math.max(0, caster.stats.H + casterRoll.total + contestCasterMods.allTestsMod);
+  const targetTotal = Math.max(0, target.stats[resistAttr] + targetRoll.total + bossBonus + contestTargetMods.allTestsMod);
   const success = casterTotal >= targetTotal;
 
   if (success) {

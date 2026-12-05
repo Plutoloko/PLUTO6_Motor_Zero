@@ -107,7 +107,7 @@ function resolveDeathTest(defender, rng) {
 function executePhysicalAttack(
   attacker,
   defender,
-  { attackType = "melee", reaction = "defend", isGuarding = false, coverBonus = 0, element = "physical", flatReduction = 0, rng, verbose = false } = {}
+  { attackType = "melee", reaction = "defend", isGuarding = false, coverBonus = 0, element = "physical", flatReduction = 0, flankBonus = 0, rng, verbose = false } = {}
 ) {
   const logs = [];
   if (attacker.hp <= 0 || !canActInTurn(attacker)) {
@@ -120,7 +120,8 @@ function executePhysicalAttack(
   const atk = rollPhysicalAttack(attacker, attackType, rng);
   const atkMods = getConditionModifiers(attacker);
   const atkCondMod = (attackType === "melee" ? atkMods.meleeHMod : atkMods.rangedHMod) + atkMods.allTestsMod;
-  atk.fa = Math.max(0, atk.fa + atkCondMod);
+  const weaponBonus = attacker.magicItems?.weapon?.bonus || 0;
+  atk.fa = Math.max(0, atk.fa + atkCondMod + weaponBonus + flankBonus);
   logs.push(`[ATAQUE] ${formatRoll(atk.roll)}`);
 
   if (atk.isAutoMiss) {
@@ -134,6 +135,7 @@ function executePhysicalAttack(
   let rawDamage = 0;
 
   const defMods = getConditionModifiers(defender);
+  const armorBonus = defender.magicItems?.armor?.bonus || 0;
   if (reaction === "dodge" && canUseReactions(defender) && !defMods.isHelpless) {
     const dodge = resolveDodge(atk.fa, defender, coverBonus + defMods.dodgeHMod + defMods.allTestsMod, rng);
     logs.push(`[ESQUIVA] ${formatRoll(dodge.defRoll)}`);
@@ -144,7 +146,7 @@ function executePhysicalAttack(
       if (verbose) console.log(logs.join("\n"));
       return { hit: false, damage: 0, deathTest: null, logs };
     }
-    rawDamage = Math.max(0, atk.fa - defender.stats.A);
+    rawDamage = Math.max(0, atk.fa - (defender.stats.A + armorBonus));
     logs.push(`-> FALHOU NA ESQUIVA! Sem FD — desconta apenas Armadura A(${defender.stats.A}) -> Base: ${rawDamage}`);
   } else if (defMods.isHelpless) {
     rawDamage = Math.max(0, atk.fa - defender.stats.A);
@@ -152,7 +154,7 @@ function executePhysicalAttack(
   } else {
     const def = rollDefense(defender, isGuarding, coverBonus, rng);
     const defCondMod = defMods.fdMod + (attackType === "melee" ? defMods.meleeFdMod : 0) + defMods.allTestsMod;
-    const effectiveFd = Math.max(0, def.fd + defCondMod);
+    const effectiveFd = Math.max(0, def.fd + defCondMod + armorBonus);
     logs.push(`[DEFESA] ${formatRoll(def.roll)}`);
     logs.push(`-> FD = H(${defender.stats.H}) + A(${def.effectiveA}) + Guarda(${def.guardBonus}) + Cob(${def.coverBonus}) + Dado(${def.roll.total}) = ${effectiveFd}`);
     rawDamage = Math.max(0, atk.fa - effectiveFd);
