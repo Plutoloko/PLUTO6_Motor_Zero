@@ -146,8 +146,8 @@ test("dispatchAction aplica Cover do quadrado ocupado e respeita teto/alcance de
 
   assert.equal(moveRes.ok, true);
   assert.equal(flyer.altitude, 10);
-  assert.equal(moveRes.events[0].payload.submerged, true);
-  assert.equal(moveRes.events[0].payload.cost, 2);
+  assert.equal(moveRes.events[0].submerged, true);
+  assert.equal(moveRes.events[0].cost, 2);
 
   flyer.altitude = 0;
   const meleeBlocked = dispatchAction({
