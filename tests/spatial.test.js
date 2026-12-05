@@ -127,7 +127,7 @@ test("dispatchAction aplica Cover do quadrado ocupado e respeita teto/alcance de
   const flyer = createCharacter({ id: "fly", name: "Aereo", F: 3, H: 4, R: 2, A: 2, team: "A" });
   flyer.pos = { x: 0, y: 0 };
   const highTarget = createCharacter({ id: "high", name: "Alto", F: 2, H: 2, R: 2, A: 2, team: "B" });
-  highTarget.pos = { x: 1, y: 1 };
+  highTarget.pos = { x: 2, y: 1 };
   highTarget.altitude = 5;
 
   const flyTurn = createTurnState(flyer);
