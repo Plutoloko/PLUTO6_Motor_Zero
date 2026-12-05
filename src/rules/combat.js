@@ -125,9 +125,20 @@ function executePhysicalAttack(
   logs.push(`[ATAQUE] ${formatRoll(atk.roll)}`);
 
   if (atk.isAutoMiss) {
-    logs.push("-> FALHA CRÍTICA! O ataque errou automaticamente (0 de dano).");
+    logs.push("-> FALHA CRITICA! O ataque errou automaticamente (0 de dano).");
     if (verbose) console.log(logs.join("\n"));
-    return { hit: false, damage: 0, deathTest: null, logs };
+    return attachEvents({ hit: false, damage: 0, deathTest: null, logs }, [
+      createEvent("AttackResolved", {
+        attackerId: attacker.id,
+        defenderId: defender.id,
+        attackType,
+        fa: 0,
+        hit: false,
+        damage: 0,
+        element,
+        multLabel: "AUTO_MISS"
+      })
+    ]);
   }
 
   logs.push(`-> FA = H(${attacker.stats.H}) + ${atk.attrName}(${atk.effectiveAttr}) + Dado(${atk.roll.total}) = ${atk.fa}`);
@@ -144,7 +155,18 @@ function executePhysicalAttack(
     if (dodge.dodged) {
       logs.push("-> ESQUIVOU! Nenhum dano sofrido.");
       if (verbose) console.log(logs.join("\n"));
-      return { hit: false, damage: 0, deathTest: null, logs };
+      return attachEvents({ hit: false, damage: 0, deathTest: null, logs }, [
+        createEvent("AttackResolved", {
+          attackerId: attacker.id,
+          defenderId: defender.id,
+          attackType,
+          fa: atk.fa,
+          hit: false,
+          damage: 0,
+          element,
+          multLabel: "DODGED"
+        })
+      ]);
     }
     rawDamage = Math.max(0, atk.fa - (defender.stats.A + armorBonus));
     logs.push(`-> FALHOU NA ESQUIVA! Sem FD — desconta apenas Armadura A(${defender.stats.A}) -> Base: ${rawDamage}`);

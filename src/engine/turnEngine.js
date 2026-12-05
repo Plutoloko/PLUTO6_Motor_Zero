@@ -107,6 +107,20 @@ function syncTurnPhase(turnState) {
   }
 }
 
+function getFootprintSize(unit) {
+  if (!unit || unit.size === undefined || unit.size === null) return 1;
+  if (typeof unit.size === "number") return Math.max(1, unit.size);
+  const match = String(unit.size).match(/^(\d+)/);
+  return match ? Math.max(1, Number(match[1])) : 1;
+}
+
+function footprintsOverlap(posA, sizeA, posB, sizeB) {
+  return posA.x < posB.x + sizeB &&
+    posA.x + sizeA > posB.x &&
+    posA.y < posB.y + sizeB &&
+    posA.y + sizeA > posB.y;
+}
+
 // Valida comando de movimento no tabuleiro octagonal Top-Down 2D
 function validateMoveAction(actor, turnState, action, combatants = []) {
   if (turnState.phase !== TURN_PHASES.ACTION_PHASE || !turnState.canAct) {
@@ -127,8 +141,10 @@ function validateMoveAction(actor, turnState, action, combatants = []) {
     return { ok: false, reason: `Movimento exige passo adjacente de 1 casa (distancia ${stepDist}).` };
   }
 
+  const actorSize = getFootprintSize(actor);
   const occupied = combatants.some(
-    c => c && c.id !== actor.id && c.hp > 0 && c.pos && c.pos.x === action.to.x && c.pos.y === action.to.y
+    c => c && c.id !== actor.id && c.hp > 0 && c.pos &&
+      footprintsOverlap(action.to, actorSize, c.pos, getFootprintSize(c))
   );
   if (occupied) {
     return { ok: false, reason: "Casa de destino ocupada por outra criatura." };

@@ -1,5 +1,7 @@
 // character.js — Molde oficial de personagem (PLUTO 6 v3.1.1)
 
+let charIdCounter = 0;
+
 function createCharacter({
   id = null,
   name,
@@ -8,6 +10,8 @@ function createCharacter({
   R = 1,
   A = 1,
   PdF = 0,
+  team = null,
+  size = 1,
   isBoss = false,
   dodgeBonus = 0,
   bonusHp = 0,
@@ -18,7 +22,7 @@ function createCharacter({
   const maxHp = Math.max(1, R * 5) + bonusHp;
   const maxMp = Math.max(1, R * 5) + bonusMp;
 
-  const resolvedId = id || `char_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const resolvedId = id || `char_${++charIdCounter}`;
   return {
     id: resolvedId,
     name,
@@ -27,6 +31,8 @@ function createCharacter({
     maxHp,
     mp: maxMp,
     maxMp,
+    team,
+    size,
     isBoss,
     dodgeBonus,
     elemental,

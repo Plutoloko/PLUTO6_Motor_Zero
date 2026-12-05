@@ -1,6 +1,7 @@
 // magic.js — Motor de Magia: Limite Hx5, Dado Selvagem (so critico), Area 3B e Somatico 4B (PLUTO 6 v3.1.1)
 
 const { rollD6, rollWildD6, formatRoll } = require("./dice");
+const { createEvent, attachEvents } = require("../engine/actionEvents");
 const { spendMp } = require("./resources");
 const { hasCondition, canCastSpells, canActInTurn, handleDamageOrPushConditions, getConditionModifiers, addCondition } = require("./conditions");
 const { rollDefense, calculateFinalDamage, resolveDeathTest, checkConcentration } = require("./combat");
@@ -84,7 +85,7 @@ function castSupportSpell(caster, target, spell, { discounts = 0, rng } = {}) {
     logs.push(`-> ${formatRoll(roll)} | Curado: +${healed} PV (${target.hp}/${target.maxHp}).`);
   }
 
-  return { ok: true, spentMp: check.spentMp, healed, logs };
+  return attachEvents({ ok: true, spentMp: check.spentMp, healed, logs }, [createEvent("SpellCast", { actorId: caster.id, targetId: target.id, spell: spell.name, mode: "support", healed })]);
 }
 
 // Magia Ofensiva (FA vs FD): suporta FA fixa (diceCount: 0) e Dado Selvagem (so explode no 6)
@@ -126,7 +127,7 @@ function castAttackSpell(caster, target, spell, { discounts = 0, coverBonus = 0,
     logs.push(...deathTest.logs);
   }
 
-  return { ok: true, spentMp: check.spentMp, damage: finalDamage, deathTest, roll, logs };
+  return attachEvents({ ok: true, spentMp: check.spentMp, damage: finalDamage, deathTest, roll, logs }, [createEvent("SpellCast", { actorId: caster.id, targetId: target.id, spell: spell.name, mode: "attack", damage: finalDamage })]);
 }
 
 // Magia de Area (Regra 3B): alvo testa H ou R; se passar sofre metade do dano
@@ -162,7 +163,7 @@ function castAreaSpell(caster, target, spell, { discounts = 0, rng } = {}) {
     deathTest = resolveDeathTest(target, rng);
     logs.push(...deathTest.logs);
   }
-  return { ok: true, spentMp: check.spentMp, saved, damage: finalDamage, deathTest, logs };
+  return attachEvents({ ok: true, spentMp: check.spentMp, saved, damage: finalDamage, deathTest, logs }, [createEvent("SpellCast", { actorId: caster.id, targetId: target.id, spell: spell.name, mode: "area", damage: finalDamage, saved })]);
 }
 
 // Disputa Magica (H + 1d6! vs R/H + 1d6 + Bonus Anti-Stun-Lock de Chefe)
@@ -192,7 +193,7 @@ function castContestSpell(caster, target, spell, { discounts = 0, rng } = {}) {
   }
 
   logs.push(`-> Conjurador: ${casterTotal} vs Alvo (${resistAttr}+${bossBonus}): ${targetTotal} -> ${success ? "SUCESSO" : "RESISTIU"}`);
-  return { ok: true, spentMp: check.spentMp, success, casterTotal, targetTotal, logs };
+  return attachEvents({ ok: true, spentMp: check.spentMp, success, casterTotal, targetTotal, logs }, [createEvent("SpellCast", { actorId: caster.id, targetId: target.id, spell: spell.name, mode: "contest", success })]);
 }
 
 module.exports = {

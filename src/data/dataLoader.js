@@ -82,7 +82,8 @@ function getMonsters() {
 }
 
 function findMonsterById(monsterId) {
-  return getMonsters().find(m => m.id === monsterId) || null;
+  const found = getMonsters().find(m => m.id === monsterId);
+  return found ? JSON.parse(JSON.stringify(found)) : null;
 }
 
 // Instancia combatente do bestiario com id garantido e atributos espaciais Top-Down 2D
