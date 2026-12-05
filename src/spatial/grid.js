@@ -1,7 +1,14 @@
 // grid.js — Motor espacial ISOgrid 2.0: Chebyshev, Flanco, AoO, Salto e Levantar (PLUTO 6 v3.1.1)
 
 const { rollD6 } = require("../rules/dice");
-const { LEAP_2C_TARGET } = require("../data/config");
+const {
+  LEAP_2C_TARGET,
+  COVER_BONUS,
+  COVER_TYPES,
+  MAX_FLIGHT_ALTITUDE,
+  FLIGHT_TAKEOFF_COST,
+  FLIGHT_LANDING_COST
+} = require("../data/config");
 const {
   hasCondition,
   addCondition,
@@ -127,6 +134,94 @@ function attemptMundaneJump(character, remainingMovement, { attr = "H", rng } = 
   };
 }
 
+
+// --- Camada Espacial Base: Tiles, Cover por ocupacao, Elevation e Voo ---
+
+function normalizeTile(tile) {
+  if (!tile || typeof tile !== "object") {
+    return {
+      elevation: 0,
+      terrain: "normal",
+      difficultTerrain: false,
+      submerged: false,
+      cover: COVER_TYPES.NONE,
+      surface: null,
+      props: []
+    };
+  }
+  const isDifficult = Boolean(tile.difficultTerrain) || tile.terrain === "difficult";
+  const isSubmerged = Boolean(tile.submerged) || tile.terrain === "submerged" || tile.terrain === "water";
+  return {
+    elevation: Number.isFinite(tile.elevation) ? tile.elevation : 0,
+    terrain: tile.terrain || (isSubmerged ? "submerged" : (isDifficult ? "difficult" : "normal")),
+    difficultTerrain: isDifficult,
+    submerged: isSubmerged,
+    cover: tile.cover || COVER_TYPES.NONE,
+    surface: tile.surface || null,
+    props: Array.isArray(tile.props) ? tile.props : []
+  };
+}
+
+function getTileAt(map, pos) {
+  if (!map || !pos) return normalizeTile(null);
+  if (Array.isArray(map.tiles)) {
+    const row = map.tiles[pos.y];
+    if (Array.isArray(row) && row[pos.x] !== undefined) {
+      return normalizeTile(row[pos.x]);
+    }
+  }
+  if (map.cells && typeof map.cells === "object") {
+    const key = `${pos.x},${pos.y}`;
+    if (map.cells[key] !== undefined) {
+      return normalizeTile(map.cells[key]);
+    }
+  }
+  return normalizeTile(null);
+}
+
+function getCoverBonusForTile(tile, context = "evasion") {
+  const norm = normalizeTile(tile);
+  if (norm.cover === COVER_TYPES.TOTAL) {
+    return { bonus: 0, blocksLineOfSight: true, cover: COVER_TYPES.TOTAL, context };
+  }
+  const baseBonus = Object.prototype.hasOwnProperty.call(COVER_BONUS, norm.cover)
+    ? COVER_BONUS[norm.cover]
+    : 0;
+  return {
+    bonus: baseBonus,
+    blocksLineOfSight: false,
+    cover: norm.cover,
+    context
+  };
+}
+
+function getElevationAt(map, pos) {
+  return getTileAt(map, pos).elevation;
+}
+
+function getElevationDelta(map, fromPos, toPos) {
+  return getElevationAt(map, toPos) - getElevationAt(map, fromPos);
+}
+
+function clampFlightAltitude(altitude) {
+  const numeric = Number.isFinite(altitude) ? altitude : 0;
+  if (numeric <= 0) return 0;
+  return Math.min(numeric, MAX_FLIGHT_ALTITUDE);
+}
+
+function getFlightStepCost({ isDifficultTerrain = false, takingOff = false, landing = false } = {}) {
+  let cost = getStepCost(isDifficultTerrain);
+  if (takingOff) cost += FLIGHT_TAKEOFF_COST;
+  if (landing) cost += FLIGHT_LANDING_COST;
+  return cost;
+}
+
+function isWithinMeleeReach(posA, posB, { altA = 0, altB = 0, maxVerticalDiff = 1, reach = ADJACENT_DISTANCE } = {}) {
+  const horizontalDist = getDistance(posA, posB);
+  const verticalDist = Math.abs((altA || 0) - (altB || 0));
+  return horizontalDist <= reach && verticalDist <= maxVerticalDiff;
+}
+
 module.exports = {
   ADJACENT_DISTANCE,
   FLANK_BONUS,
@@ -140,5 +235,18 @@ module.exports = {
   getOpportunityAttackers,
   canStandUp,
   standUpFromProne,
-  attemptMundaneJump
+  attemptMundaneJump,
+  COVER_BONUS,
+  COVER_TYPES,
+  MAX_FLIGHT_ALTITUDE,
+  FLIGHT_TAKEOFF_COST,
+  FLIGHT_LANDING_COST,
+  normalizeTile,
+  getTileAt,
+  getCoverBonusForTile,
+  getElevationAt,
+  getElevationDelta,
+  clampFlightAltitude,
+  getFlightStepCost,
+  isWithinMeleeReach
 };

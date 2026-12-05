@@ -20,5 +20,14 @@ module.exports = {
   PE_COST_PP: 10,
   PE_COST_ATTR_HIGH: 20,
   PE_COST_EXTRA_SPELL: 2,
-  NINGEN_ATTR_CAP: 7
+  NINGEN_ATTR_CAP: 7,
+  COVER_TYPES: {
+    NONE: "none",
+    HALF: "half",
+    THREE_QUARTERS: "threeQuarters",
+    TOTAL: "total"
+  },
+  MAX_FLIGHT_ALTITUDE: 10,
+  FLIGHT_TAKEOFF_COST: 1,
+  FLIGHT_LANDING_COST: 1,
 };
