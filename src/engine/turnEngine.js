@@ -235,6 +235,10 @@ function executeMoveAction(actor, turnState, action, combatants = []) {
       attackers: oppIds
     }));
   }
+  const surfEvents = evaluateSurfaceOnEnter(actor, activeMap, actor.pos, { altitude: actor.altitude || 0 });
+  for (const ev of surfEvents) {
+    moveEvents.push(createEvent(ev.type, ev));
+  }
   return attachEvents({
     ok: true,
     type: ACTION_TYPES.MOVE,
@@ -525,6 +529,14 @@ function executeAttackAction(actor, turnState, action, rng, combatants = []) {
   if (result && Array.isArray(result.events)) {
     events.push(...result.events);
   }
+  const atkMap = action.map || turnState.map || null;
+  const atkPos = action.pos || (action.target && action.target.pos) || null;
+  if (action.element === "fire" && atkMap && atkPos) {
+    const ignEvents = igniteAndPropagate(atkMap, atkPos, { element: "fire" });
+    for (const ev of ignEvents) {
+      events.push(createEvent(ev.type, ev));
+    }
+  }
   return attachEvents({
     ok: true,
     type: ACTION_TYPES.ATTACK,
@@ -560,6 +572,16 @@ function executeCastSpellAction(actor, turnState, action, rng) {
 
   turnState.hasMajorAction = false;
   syncTurnPhase(turnState);
+  const spellEvents = [];
+  const spellMap = action.map || turnState.map || null;
+  const spellPos = action.pos || (action.target && action.target.pos) || null;
+  const spellElement = action.element || (action.spell && action.spell.element) || null;
+  if (spellElement === "fire" && spellMap && spellPos) {
+    const ignEvents = igniteAndPropagate(spellMap, spellPos, { element: "fire" });
+    for (const ev of ignEvents) {
+      spellEvents.push(createEvent(ev.type, ev));
+    }
+  }
   return attachEvents({
     ok: true,
     type: ACTION_TYPES.CAST_SPELL,
