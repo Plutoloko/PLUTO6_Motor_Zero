@@ -1,0 +1,12 @@
+id: bola_de_fogo
+name: Bola de Fogo
+category: complex
+cost: 3
+concentration: false
+school: Elemental (Fogo)
+element: fire
+mode: attack
+diceCount: 2
+faBonus: 0
+range: 6
+areaRadius: 1

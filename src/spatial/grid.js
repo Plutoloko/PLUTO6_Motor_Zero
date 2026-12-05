@@ -1,6 +1,6 @@
 // grid.js — Motor espacial ISOgrid 2.0: Chebyshev, Flanco, AoO, Salto e Levantar (PLUTO 6 v3.1.1)
 
-const { rollD6 } = require("./dice");
+const { rollD6 } = require("../rules/dice");
 const {
   hasCondition,
   addCondition,
@@ -8,7 +8,7 @@ const {
   canActInTurn,
   canUseReactions,
   getEffectiveMovement
-} = require("./conditions");
+} = require("../rules/conditions");
 
 const ADJACENT_DISTANCE = 1;
 const NORMAL_STEP_COST = 1;

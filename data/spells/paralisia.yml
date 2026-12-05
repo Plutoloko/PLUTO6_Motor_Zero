@@ -1,0 +1,11 @@
+id: paralisia
+name: Paralisia
+category: complex
+cost: 2
+concentration: true
+school: Branca ou Negra
+element: none
+mode: contest
+resistAttr: R
+appliesCondition: paralyzed
+range: 4

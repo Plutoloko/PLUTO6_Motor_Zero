@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createCharacter } = require("../character");
-const { addCondition, hasCondition } = require("../conditions");
+const { createCharacter } = require("../src/rules/character");
+const { addCondition, hasCondition } = require("../src/rules/conditions");
 const {
   getDistance,
   getStepCost,
@@ -9,7 +9,7 @@ const {
   getOpportunityAttackers,
   standUpFromProne,
   attemptMundaneJump
-} = require("../grid");
+} = require("../src/spatial/grid");
 
 function seq(values) {
   let i = 0;

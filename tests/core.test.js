@@ -1,8 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createCharacter } = require("../character");
-const { rollWildD6 } = require("../dice");
-const { executePhysicalAttack, checkConcentration } = require("../combat");
+const { createCharacter } = require("../src/rules/character");
+const { rollWildD6 } = require("../src/rules/dice");
+const { executePhysicalAttack, checkConcentration } = require("../src/rules/combat");
 
 function seq(values) {
   let i = 0;

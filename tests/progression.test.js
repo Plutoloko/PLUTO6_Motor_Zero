@@ -1,13 +1,13 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createCharacter } = require("../character");
+const { createCharacter } = require("../src/rules/character");
 const {
   applyBossTemplate,
   shouldRollDeathTest,
   getBossControlBonus,
   equipMagicItem,
   spendPe
-} = require("../progression");
+} = require("../src/rules/progression");
 
 test("Chefe (3A, 2B, 1B): +50% PV, +2 só contra perda de turno, rola Teste de Morte", () => {
   const boss = createCharacter({ name: "Chefe", R: 5 }); // 25 PV base

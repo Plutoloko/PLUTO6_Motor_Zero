@@ -1,13 +1,13 @@
 // turnEngine.js — Iniciativa, maquina de estados do turno e acoes como objetos (PLUTO 6 v3.1.1)
 
-const { rollD6 } = require("./dice");
-const { canActInTurn, getEffectiveMovement } = require("./conditions");
+const { rollD6 } = require("../rules/dice");
+const { canActInTurn, getEffectiveMovement } = require("../rules/conditions");
 const {
   getStepCost,
   getOpportunityAttackers,
   standUpFromProne,
   attemptMundaneJump
-} = require("./grid");
+} = require("../spatial/grid");
 
 const TURN_PHASES = {
   TURN_START: "TURN_START",

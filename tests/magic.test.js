@@ -1,15 +1,15 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createCharacter } = require("../character");
-const { addCondition, hasCondition } = require("../conditions");
-const { applyBossTemplate } = require("../progression");
+const { createCharacter } = require("../src/rules/character");
+const { addCondition, hasCondition } = require("../src/rules/conditions");
+const { applyBossTemplate } = require("../src/rules/progression");
 const {
   validateSpellCast,
   castSupportSpell,
   castAttackSpell,
   castAreaSpell,
   castContestSpell
-} = require("../magic");
+} = require("../src/rules/magic");
 
 function seq(values) {
   let i = 0;

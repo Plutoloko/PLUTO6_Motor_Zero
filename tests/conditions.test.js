@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createCharacter } = require("../character");
+const { createCharacter } = require("../src/rules/character");
 const {
   CONDITIONS,
   hasCondition,
@@ -12,7 +12,7 @@ const {
   canCastSpells,
   applyStartOfTurnConditions,
   handleDamageOrPushConditions
-} = require("../conditions");
+} = require("../src/rules/conditions");
 
 test("Catálogo possui exatamente as 15 condições oficiais do Manual Básico", () => {
   assert.equal(Object.keys(CONDITIONS).length, 15);

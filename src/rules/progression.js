@@ -10,7 +10,7 @@ const {
   PE_COST_ATTR_HIGH,
   PE_COST_EXTRA_SPELL,
   NINGEN_ATTR_CAP
-} = require("./config");
+} = require("../data/config");
 
 // Regra 3A: +50% PV padrão para Chefes (sobrescrevível)
 function applyBossTemplate(char, hpOverride = null) {

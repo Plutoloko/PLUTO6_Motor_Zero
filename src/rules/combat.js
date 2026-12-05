@@ -1,6 +1,6 @@
 // combat.js — Motor puro de combate físico, Esquiva, Matriz e Morte (PLUTO 6 v3.1.1)
 
-const { GUARD_FD_BONUS, CONCENTRATION_MIN_TARGET } = require("./config");
+const { GUARD_FD_BONUS, CONCENTRATION_MIN_TARGET } = require("../data/config");
 const { createCharacter } = require("./character");
 const { rollD6, formatRoll } = require("./dice");
 

@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createCharacter } = require("../character");
-const { spendMp, shortRest, shouldTriggerFury, testFury, processStartOfTurn } = require("../resources");
+const { createCharacter } = require("../src/rules/character");
+const { spendMp, shortRest, shouldTriggerFury, testFury, processStartOfTurn } = require("../src/rules/resources");
 
 function seq(values) {
   let i = 0;

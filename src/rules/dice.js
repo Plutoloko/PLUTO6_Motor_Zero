@@ -1,6 +1,6 @@
 // dice.js — Motor 100% d6 com suporte a RNG injetável (PLUTO 6 v3.1.1)
 
-const { DICE_SIDES } = require("./config");
+const { DICE_SIDES } = require("../data/config");
 
 function defaultD6() {
   return Math.floor(Math.random() * DICE_SIDES) + 1;

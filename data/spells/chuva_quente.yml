@@ -1,0 +1,10 @@
+id: chuva_quente
+name: Chuva Quente
+category: simple
+cost: 0
+concentration: true
+school: Elemental (Agua/Fogo)
+element: water
+mode: support
+healDice: 0
+range: 3
