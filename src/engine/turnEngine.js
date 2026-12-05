@@ -132,8 +132,15 @@ function validateMoveAction(actor, turnState, action, combatants = []) {
   if (getEffectiveMovement(actor, 1) === 0) {
     return { ok: false, reason: "Condicao impede andar (levante-se ou solte-se)." };
   }
+  const VALID_FACINGS = ["n", "ne", "e", "se", "s", "sw", "w", "nw"];
   if (!actor.pos || !action.to) {
     return { ok: false, reason: "Posicao de origem ou destino ausente." };
+  }
+  if (!Number.isFinite(action.to.x) || !Number.isFinite(action.to.y)) {
+    return { ok: false, reason: "Coordenadas de destino invalidas." };
+  }
+  if (action.facing !== undefined && action.facing !== null && !VALID_FACINGS.includes(action.facing)) {
+    return { ok: false, reason: `Direcao facing invalida: ${action.facing}` };
   }
 
   const stepDist = getDistance(actor.pos, action.to);
@@ -241,9 +248,6 @@ function executeJumpAction(actor, turnState, action, rng) {
   if (turnState.hasGuarded || turnState.plantedFeet) {
     return { ok: false, reason: "Personagem em Guarda ou com Pes Plantados nao pode saltar.", turnState };
   }
-  if (turnState.hasGuarded || turnState.plantedFeet) {
-    return { ok: false, reason: "Personagem em Guarda ou com Pes Plantados nao pode saltar.", turnState };
-  }
 
   const res = attemptMundaneJump(actor, turnState.movementRemaining, {
     attr: action.attr || "H",
@@ -333,15 +337,21 @@ function executeAttackAction(actor, turnState, action, rng, combatants = []) {
   if (!action.target) {
     return { ok: false, reason: "Alvo ausente para ataque.", turnState };
   }
+  const blockedByCondition = Array.isArray(actor.conditions) && (actor.conditions.includes("stunned") || actor.conditions.includes("paralyzed") || actor.conditions.includes("unconscious"));
+  if (actor.hp <= 0 || blockedByCondition || (typeof canActInTurn === "function" && !canActInTurn(actor))) {
+    return { ok: false, reason: `${actor.name} nao pode atacar (0 PV ou condicao impeditiva).`, turnState };
+  }
 
   let reaction = action.reaction || "defend";
   const defState = action.defenderTurnState || null;
+  let consumedDodge = false;
   if (reaction === "dodge" && defState) {
     if (!defState.hasReaction || defState.dodgesUsed >= defState.dodgesMax) {
       reaction = "defend";
     } else {
       defState.dodgesUsed += 1;
       defState.hasReaction = false;
+      consumedDodge = true;
     }
   }
 
@@ -349,25 +359,57 @@ function executeAttackAction(actor, turnState, action, rng, combatants = []) {
   const allies = combatants.filter(c => c && c.id !== actor.id && c.id !== action.target.id && (!actor.team || !c.team || c.team === actor.team));
   const flank = checkFlanking(actor, action.target, allies, { isMelee: attackType === "melee" });
 
+  const prevGuard = action.target.isGuarding;
+  if (defState && defState.hasGuarded) action.target.isGuarding = true;
+
+  let result;
+  try {
+    result = executePhysicalAttack(actor, action.target, {
+      flankBonus: flank.bonus,
+      attackType,
+      reaction,
+      isGuarding: Boolean(action.isGuarding || (defState && defState.hasGuarded)),
+      coverBonus: action.coverBonus || 0,
+      element: action.element || "physical",
+      flatReduction: action.flatReduction || 0,
+      rng
+    });
+  } finally {
+    action.target.isGuarding = prevGuard;
+  }
+
+  if (result && result.ok === false) {
+    if (consumedDodge && defState) {
+      defState.dodgesUsed -= 1;
+      defState.hasReaction = true;
+    }
+    return { ok: false, reason: result.reason || "Ataque invalido.", result, turnState };
+  }
+
   turnState.hasMajorAction = false;
-  const result = executePhysicalAttack(actor, action.target, {
-    flankBonus: flank.bonus,
-    attackType: action.attackType || "melee",
-    reaction,
-    isGuarding: Boolean(action.isGuarding || (defState && defState.hasGuarded)),
-    coverBonus: action.coverBonus || 0,
-    element: action.element || "physical",
-    flatReduction: action.flatReduction || 0,
-    rng
-  });
   syncTurnPhase(turnState);
+
+  const events = [
+    createEvent("AttackExecuted", {
+      actorId: actor.id,
+      targetId: action.target.id,
+      attackType,
+      reaction,
+      flankBonus: flank.bonus,
+      hit: Boolean(result && result.hit),
+      damage: result ? result.damage : 0
+    })
+  ];
+  if (result && Array.isArray(result.events)) {
+    events.push(...result.events);
+  }
   return attachEvents({
     ok: true,
     type: ACTION_TYPES.ATTACK,
     reactionUsed: reaction,
     result,
     turnState
-  }, result.events || []);
+  }, events);
 }
 
 // Executa comando CAST_SPELL (Acao Maior)
@@ -406,7 +448,13 @@ function dispatchAction(action, { actor, turnState, combatants = [], rng } = {})
   if (!action || !action.type) {
     return { ok: false, reason: "Acao invalida: tipo ausente.", turnState };
   }
-  if (actor && action.actorId && action.actorId !== actor.id) {
+  if (!actor || !turnState) {
+    return { ok: false, reason: "Ator ou estado de turno ausente.", turnState };
+  }
+  if (turnState.actorId && turnState.actorId !== actor.id) {
+    return { ok: false, reason: "Acao nao pertence ao ator do turno atual.", turnState };
+  }
+  if (action.actorId && action.actorId !== actor.id) {
     return { ok: false, reason: "Acao nao pertence ao ator do turno atual.", turnState };
   }
 

@@ -58,22 +58,27 @@ function testFury(char, rng) {
   };
 }
 
-function processStartOfTurn(char, { hasRegeneration = false, hiddenPowerTurns = 0, rng } = {}) {
+function processStartOfTurn(char, { hasRegeneration = false, massiveDamage = false, hiddenPowerTurns = 0, rng } = {}) {
+  const massiveDamageThreshold = Math.max(1, (char.stats?.R || 0) * 10);
+  const isMassive = Boolean(massiveDamage || char.massiveDamage || (typeof char.lastSingleHitDamage === "number" && char.lastSingleHitDamage >= massiveDamageThreshold));
   const logs = [];
   let savedFromDeath = false;
 
   if (hasRegeneration && char.hp < char.maxHp) {
     const wasDying = char.conditions.includes("dying_next_round");
-    char.hp = Math.min(char.maxHp, char.hp + 1);
-    if (wasDying) {
-      char.conditions = char.conditions.filter(c => c !== "dying_next_round");
-      savedFromDeath = true;
-      logs.push(`[REGENERAÇÃO] ${char.name} recuperou +1 PV e cancelou o estado crítico!`);
+    if (wasDying && isMassive) {
+      logs.push(`[REGENERACAO] ${char.name} sofreu dano massivo (>= ${massiveDamageThreshold}) e nao pode ser salvo do estado critico pela Regeneracao.`);
     } else {
-      logs.push(`[REGENERAÇÃO] ${char.name} recuperou +1 PV (${char.hp}/${char.maxHp}).`);
+      char.hp = Math.min(char.maxHp, char.hp + 1);
+      if (wasDying) {
+        char.conditions = char.conditions.filter(c => c !== "dying_next_round");
+        savedFromDeath = true;
+        logs.push(`[REGENERACAO] ${char.name} recuperou +1 PV e cancelou o estado critico!`);
+      } else {
+        logs.push(`[REGENERACAO] ${char.name} recuperou +1 PV (${char.hp}/${char.maxHp}).`);
+      }
     }
   }
-
   let hiddenPowerDamage = 0;
   if (hiddenPowerTurns > 0) {
     hiddenPowerDamage = 3 + Math.floor((hiddenPowerTurns - 1) / 2);

@@ -1,6 +1,6 @@
 {
   "name": "pluto6-motor-zero",
-  "version": "3.1.1",
+  "version": "3.1.2",
   "description": "Motor tático de combate 100% d6 para PLUTO 6",
   "scripts": {
     "test": "node --test tests/*.test.js"

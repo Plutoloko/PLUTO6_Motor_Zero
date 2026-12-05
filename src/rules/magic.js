@@ -100,12 +100,13 @@ function castAttackSpell(caster, target, spell, { discounts = 0, coverBonus = 0,
   const casterMods = getConditionModifiers(caster);
   const targetMods = getConditionModifiers(target);
   const armorBonus = target.magicItems?.armor?.bonus || 0;
+  const isGuarding = Boolean(target.isGuarding);
   const fa = Math.max(0, caster.stats.H + roll.total + (spell.faBonus || 0) + casterMods.rangedHMod + casterMods.allTestsMod);
   let effectiveFd;
   if (targetMods.isHelpless) {
     effectiveFd = target.stats.A + armorBonus;
   } else {
-    const def = rollDefense(target, false, coverBonus, rng);
+    const def = rollDefense(target, isGuarding, coverBonus, rng);
     effectiveFd = Math.max(0, def.fd + targetMods.fdMod + targetMods.allTestsMod + armorBonus);
   }
   const baseDamage = Math.max(0, fa - effectiveFd);
