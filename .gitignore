@@ -1,0 +1,5 @@
+recorte_*.md
+mapa_*.md
+cruzamento_*.md
+node_modules/
+.DS_Store
