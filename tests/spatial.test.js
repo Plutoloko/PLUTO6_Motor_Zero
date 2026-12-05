@@ -121,6 +121,7 @@ test("dispatchAction aplica Cover do quadrado ocupado e respeita teto/alcance de
   flyer.pos = { x: 0, y: 0 };
   const flyTurn = createTurnState(flyer);
   flyTurn.map = map;
+  flyTurn.movementRemaining = Math.max(flyTurn.movementRemaining, 2);
   const moveRes = dispatchAction(flyer, flyTurn, {
     type: ACTION_TYPES.MOVE,
     to: { x: 1, y: 1 },
